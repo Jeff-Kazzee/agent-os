@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 const CLI = join(import.meta.dir, "cli.ts");
 const SERVER = join(import.meta.dir, "server.ts");
+const CHANNEL = join(import.meta.dir, "channel.ts");
 const homes: string[] = [];
 let home = "";
 
@@ -23,6 +24,41 @@ function aos(args: string[], env: Record<string, string> = {}, stdin?: string) {
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
 }
 const human = { AOS_I_AM_HUMAN: "1" };
+
+// Run the channel (MCP over stdio) as `agent` and make tool calls in order. Returns each
+// call's JSON-RPC response as text, so a test can read a result or an error the same way.
+async function channelCalls(agent: string, calls: { name: string; args: Record<string, unknown> }[]) {
+  const p = Bun.spawn(["bun", CHANNEL], { env: { ...process.env, AOS_HOME: home, AOS_AGENT: agent }, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+  const timer = setTimeout(() => p.kill(), 15_000);
+  const send = (o: unknown) => p.stdin.write(JSON.stringify(o) + "\n");
+  send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } } });
+  send({ jsonrpc: "2.0", method: "notifications/initialized" });
+  const got = new Map<number, string>();
+  const reader = p.stdout.getReader();
+  let buf = "";
+  const until = async (id: number) => {
+    while (!got.has(id)) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += new TextDecoder().decode(value);
+      for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
+        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+        try { const j = JSON.parse(line); if (typeof j.id === "number") got.set(j.id, line); } catch {}
+      }
+    }
+  };
+  const out: string[] = [];
+  for (const [i, c] of calls.entries()) {
+    const id = i + 2;
+    send({ jsonrpc: "2.0", id, method: "tools/call", params: { name: c.name, arguments: c.args } });
+    p.stdin.flush();
+    await until(id);
+    out.push(got.get(id) ?? "(no response)");
+  }
+  clearTimeout(timer);
+  p.kill();
+  return out;
+}
 
 beforeEach(() => {
   home = freshHome();
@@ -177,6 +213,62 @@ describe("readable asks", () => {
     const asks = JSON.parse(aos(["read", "--json", "-n", "100"]).out).filter((m: any) => m.kind === "ask");
     expect(asks.length).toBe(1);
   });
+
+  const askIds = () => JSON.parse(aos(["read", "--json", "-n", "100"]).out).filter((m: any) => m.kind === "ask").map((m: any) => m.id);
+
+  test("a bad replacement id is refused, and nothing is posted", () => {
+    aos(["ask", "Can I ship?", ...card, "--as", "codex"]);
+    for (const bad of ["seven", "0", "#0", "1.5", "-1", "ask-1", "1abc"]) {
+      const r = aos(["ask", "Can I ship today?", ...card, "--replaces", bad, "--as", "codex"]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("needs an ask id");
+      expect(r.out).not.toContain("is now replaced");
+    }
+    const missing = aos(["ask", "Can I ship today?", ...card, "--replaces", "99", "--as", "codex"]);
+    expect(missing.code).toBe(1);
+    expect(missing.err).toContain("no ask #99");
+    expect(askIds()).toEqual([1]);
+    expect(msg(1).state).toBe("open");
+    const ok = aos(["ask", "Can I ship today?", ...card, "--replaces", "#1", "--as", "codex"]);
+    expect(ok.out).toContain("#1 is now replaced");
+    expect(msg(1).meta.replaced_by).toBe("2");
+  });
+
+  test("only supported effect labels pass, never inherited object names", () => {
+    for (const bad of ["constructor", "__proto__", "toString", "hasOwnProperty", "Public!"]) {
+      const r = aos(["ask", "Can I publish it?", "--approve", "Posts it.", "--decline", "Keeps it.", "--effects", bad, "--as", "codex"]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("unknown effect");
+    }
+    expect(aos(["ask", "Can I publish it?", "--approve", "Posts it.", "--decline", "Keeps it.", "--effects", "none,public", "--as", "codex"]).err).toContain("cannot be combined");
+    expect(askIds()).toEqual([]);
+    for (const good of ["public", "deletes", "syncs", "costs", "access", "PUBLIC, Costs"]) {
+      expect(aos(["ask", "Can I publish it?", "--approve", "Posts it.", "--decline", "Keeps it.", "--effects", good, "--as", "codex"]).code).toBe(0);
+    }
+  });
+
+  test("the agent tool refuses a bad replacement and reports one only when the board confirms it", async () => {
+    aos(["ask", "Can I ship?", ...card, "--as", "codex"]);
+    aos(["ask", "Can I deploy?", ...card, "--as", "wren"]);
+    const fields = { question: "Can I ship today?", approve: "Ships it.", decline: "Waits.", effects: "none" };
+    const [seven, zero, other, inherited, ok] = await channelCalls("codex", [
+      { name: "board_ask", args: { ...fields, replaces: "seven" } },
+      { name: "board_ask", args: { ...fields, replaces: "#0" } },
+      { name: "board_ask", args: { ...fields, replaces: "2" } },
+      { name: "board_ask", args: { ...fields, effects: "constructor" } },
+      { name: "board_ask", args: { ...fields, replaces: "#1" } },
+    ]);
+    expect(seven).toContain("needs an ask id");
+    expect(zero).toContain("needs an ask id");
+    expect(other).toContain("only its author");
+    expect(inherited).toContain("unknown effect");
+    for (const r of [seven, zero, other, inherited]) expect(r).not.toContain("is now replaced");
+    expect(ok).toContain("ask 3 is open. #1 is now replaced");
+    expect(askIds()).toEqual([1, 2, 3]);
+    expect(msg(1).state).toBe("replaced");
+    expect(msg(1).meta.replaced_by).toBe("3");
+    expect(msg(2).state).toBe("open");
+  }, 20_000);
 });
 
 describe("tasks", () => {

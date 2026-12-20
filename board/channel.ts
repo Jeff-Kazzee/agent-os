@@ -12,7 +12,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
-  loadConfig, knownName, postMessage, postAsk, getMessage, threadOf, recentMessages, inbox, markRead,
+  loadConfig, knownName, postMessage, postAsk, parseAskId, confirmReplaced, getMessage, threadOf, recentMessages, inbox, markRead,
   maxMessageId, decideAsk, setLive, fmtMessage, type Message,
 } from "./lib.ts";
 
@@ -119,12 +119,14 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
       return text(`posted ${m.id} in #${m.channel}`);
     }
     case "board_ask": {
+      const replaces = parseAskId(a.replaces);
       const m = postAsk({
-        author: AGENT, channel: a.channel || lane(), extraMentions: [cfg.human],
-        replaces: a.replaces ? Number(String(a.replaces).replace(/^#/, "")) : undefined,
+        author: AGENT, channel: a.channel || lane(), extraMentions: [cfg.human], replaces,
         fields: { question: a.question, approve: a.approve, decline: a.decline, scope: a.scope, effects: a.effects, details: a.details },
       });
-      const note = a.replaces ? ` #${a.replaces} is now replaced and can no longer be decided.` : "";
+      const note = replaces == null ? ""
+        : confirmReplaced(replaces, m.id) ? ` #${replaces} is now replaced and can no longer be decided.`
+        : ` #${replaces} was NOT replaced. Check the board before you rely on it.`;
       return text(`ask ${m.id} is open.${note} Keep working on anything that does not depend on it.`);
     }
     case "board_inbox": {

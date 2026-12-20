@@ -324,7 +324,7 @@ const S = {
   human: "", names: [], channels: [], agents: [], presence: new Map(),
   messages: new Map(), tasks: new Map(), quick: [],
   channel: load("channel") || "all", tab: "chat", thread: null, connected: false, fresh: new Set(),
-  look: new Map(), open: new Set(), spot: 0,
+  look: new Map(), open: new Set(), spot: 0, linked: 0,
 };
 
 function load(k) { try { return localStorage.getItem("aos." + k); } catch { return null; } }
@@ -363,11 +363,17 @@ function badge(n, cls = "") {
 
 async function boot() {
   const st = await api("/api/state");
+  // The first page has recent messages only. Fetch the linked request and the open thread again
+  // when they are older, before the swap, so the card stays on screen and keeps focus.
+  const have = new Set([...st.messages, ...st.asks].map((m) => m.id));
+  const extra = [];
+  for (const id of [S.linked, S.thread]) if (id && !have.has(id)) { try { extra.push(...await api(`/api/thread/${id}`)); } catch {} }
   S.human = st.human; S.names = st.names; S.channels = st.channels; S.agents = st.agents; S.quick = st.quickActions || [];
   buildLooks();
   S.messages.clear(); S.tasks.clear(); S.presence.clear();
   for (const m of st.messages) S.messages.set(m.id, m);
   for (const a of st.asks) S.messages.set(a.id, a);
+  for (const x of extra) if (!S.messages.has(x.id)) S.messages.set(x.id, x);
   for (const t of st.tasks) S.tasks.set(t.id, t);
   for (const p of st.presence) S.presence.set(p.name, p);
   if (S.channel !== "all" && !S.channels.includes(S.channel)) S.channel = "all";
@@ -490,7 +496,7 @@ function decisionHTML(m) {
     const row = (k, v) => v ? `<div><dt>${k}</dt><dd>${rich(v)}</dd></div>` : "";
     question = `<div class="ask-q" id="q-${m.id}">${rich(meta.question)}</div>
       <dl class="ask-out">${row("Approve", meta.approve)}${row("Decline", meta.decline)}${row("Scope", meta.scope)}</dl>
-      <ul class="effects${fx.length ? "" : " none"}" aria-label="Effects">${fx.length ? fx.map((e) => `<li>${esc(EFFECT_LABELS[e] || e)}</li>`).join("") : "<li>Nothing goes public, is deleted, syncs, costs money or grants access</li>"}</ul>
+      <ul class="effects${fx.length ? "" : " none"}" aria-label="Effects">${fx.length ? fx.map((e) => `<li>${esc(Object.hasOwn(EFFECT_LABELS, e) ? EFFECT_LABELS[e] : e)}</li>`).join("") : "<li>Nothing goes public, is deleted, syncs, costs money or grants access</li>"}</ul>
       ${meta.replaces ? `<span class="ask-ref">Replaces ${goto(meta.replaces)}</span>` : ""}
       <details class="ask-details" data-d="${m.id}"${S.open.has(String(m.id)) ? " open" : ""}><summary data-fk="sum-${m.id}">Details</summary><div class="detail-body">${rich(`Request #${m.id} from ${m.author}` + (meta.details ? "\n\n" + meta.details : ""))}</div></details>`;
   } else question = `<div class="text" id="q-${m.id}">${rich(m.body)}</div>`;
@@ -590,6 +596,9 @@ function renderAsks() {
   const all = [...S.messages.values()].filter((m) => m.kind === "ask" || m.kind === "permission").sort((a, b) => b.id - a.id);
   const open = all.filter((m) => m.state === "open");
   const closed = all.filter((m) => m.state !== "open").slice(0, 15);
+  // A request opened from a link or an alert stays listed, even when it is older than the recent ones.
+  const linked = S.messages.get(S.linked);
+  if (linked && linked.state !== "open" && (linked.kind === "ask" || linked.kind === "permission") && !closed.includes(linked)) closed.push(linked);
   const c = $("#askCount");
   c.textContent = open.length || "";
   c.classList.toggle("signal", open.length > 0);
@@ -680,14 +689,25 @@ function showAlert(m) {
   n.onclick = () => { window.focus(); showAsk(m.id); n.close(); };
 }
 
-// Open the Asks tab on one request, scroll to it and move focus to it.
-function showAsk(id) {
+// Open the Asks tab on one request, scroll to it and move focus to it. A request older than
+// the first page of messages is fetched from the board first. An open thread drawer closes,
+// so the card is not hidden behind it.
+async function showAsk(id) {
   id = Number(id);
   if (!id) return;
+  if (S.thread) closeThread();
   setTab("asks");
   history.replaceState(null, "", "#ask-" + id);
+  S.linked = id;
+  if (!S.messages.has(id)) {
+    try { for (const x of await api(`/api/thread/${id}`)) S.messages.set(x.id, { ...S.messages.get(x.id), ...x }); } catch {}
+    if (!S.messages.has(id)) { toast(`Request #${id} is not on this board.`); return; }
+  }
+  const m = S.messages.get(id);
+  if (m.kind !== "ask" && m.kind !== "permission") { openThread(id); return; }
+  renderAsks();
   const card = $(`#asks [data-id="${id}"]`);
-  if (!card) { if (S.messages.has(id)) openThread(id); return; }
+  if (!card) { openThread(id); return; }
   card.scrollIntoView({ block: "center" });
   card.focus({ preventScroll: true });
   S.spot = id;

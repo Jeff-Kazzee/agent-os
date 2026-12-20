@@ -375,7 +375,7 @@ export function buildAsk(f: AskFields): { body: string; meta: Record<string, str
   if (!approve || !decline) throw new Error("a structured ask needs both --approve and --decline");
   const words = String(f.effects ?? "").split(/[,\s]+/).map((w) => w.trim().toLowerCase()).filter(Boolean);
   if (!words.length) throw new Error(`say what the request does with --effects: none, or any of ${Object.keys(EFFECTS).join(", ")}`);
-  const bad = words.filter((w) => w !== "none" && !EFFECTS[w]);
+  const bad = words.filter((w) => w !== "none" && !Object.hasOwn(EFFECTS, w));
   if (bad.length) throw new Error(`unknown effect: ${bad.join(", ")}. Use none, or any of ${Object.keys(EFFECTS).join(", ")}`);
   if (words.includes("none") && words.length > 1) throw new Error("--effects none cannot be combined with other effects");
   const effects = words.includes("none") ? "none" : [...new Set(words)].join(",");
@@ -395,9 +395,26 @@ export function buildAsk(f: AskFields): { body: string; meta: Record<string, str
 // open asks in the same transaction: the old ask keeps its text and history,
 // moves to state "replaced", and can no longer be decided. A decided ask is
 // never replaced; its decision stands.
+// An ask id from an agent or the CLI: 12 or "#12". Anything else is an error. It never
+// quietly becomes "no replacement". Empty or missing means no id was given.
+export function parseAskId(v: unknown, what = "replaces"): number | undefined {
+  if (v == null || String(v).trim() === "") return undefined;
+  const s = String(v).trim().replace(/^#/, "");
+  if (!/^[1-9]\d*$/.test(s)) throw new Error(`${what} needs an ask id such as 12 or #12, not "${String(v)}". Nothing was posted.`);
+  return Number(s);
+}
+
+// True only when the board shows oldId replaced by newId. Callers report a replacement only then.
+export function confirmReplaced(oldId: number, newId: number): boolean {
+  const old = getMessage(oldId);
+  return !!old && old.state === "replaced" && old.meta.replaced_by === String(newId);
+}
+
 export function postAsk(input: { author: string; channel: string; fields: AskFields; replaces?: number; extraMentions?: string[] }): Message {
+  if (input.replaces != null && !(Number.isInteger(input.replaces) && input.replaces > 0))
+    throw new Error(`replaces needs an ask id such as 12 or #12, not "${String(input.replaces)}". Nothing was posted.`);
   const { body, meta } = buildAsk(input.fields);
-  if (!input.replaces) return postMessage({ author: input.author, channel: input.channel, body, kind: "ask", extraMentions: input.extraMentions, meta });
+  if (input.replaces == null) return postMessage({ author: input.author, channel: input.channel, body, kind: "ask", extraMentions: input.extraMentions, meta });
   const oldId = input.replaces;
   return db().transaction(() => {
     const old = getMessage(oldId);

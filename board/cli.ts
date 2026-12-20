@@ -7,7 +7,7 @@ import { join, relative } from "node:path";
 import {
   HOME, BRAIN_DIR, CONFIG_PATH, DATA_DIR, SKILL_DIR,
   loadConfig, agentSpec, knownName,
-  postMessage, postAsk, getMessage, threadOf, recentMessages, searchMessages, inbox, laneActivity,
+  postMessage, postAsk, parseAskId, confirmReplaced, getMessage, threadOf, recentMessages, searchMessages, inbox, laneActivity,
   openAsks, recentAsksBy, decideAsk,
   addTask, updateTask, claimTask, listTasks, getTask,
   touch, presence, prune, fmtMessage, fmtTask, ago, localDate, KINDS,
@@ -204,8 +204,8 @@ async function main() {
     case "ask": {
       const author = me();
       const details = flags.details === "-" ? await textArg(["-"]) : (flags.details as string | undefined);
-      const replaces = flags.replaces ? Number(String(flags.replaces).replace(/^#/, "")) : undefined;
-      if (flags.replaces && !replaces) die("--replaces needs an ask id");
+      let replaces: number | undefined;
+      try { replaces = parseAskId(flags.replaces, "--replaces"); } catch (e: any) { die(e.message); }
       const m = postAsk({
         author,
         channel: (flags.channel as string) || defaultChannel(author),
@@ -217,7 +217,9 @@ async function main() {
           scope: flags.scope as string | undefined, effects: flags.effects as string | undefined, details,
         },
       });
-      const note = replaces ? ` #${replaces} is now replaced and can no longer be decided.` : "";
+      const note = replaces == null ? ""
+        : confirmReplaced(replaces, m.id) ? ` #${replaces} is now replaced and can no longer be decided.`
+        : ` #${replaces} was NOT replaced. Check the board before you rely on it.`;
       return print(flags.json ? m : `ask ${m.id} is open.${note} Wait with: aos wait ${m.id} --as ${author}`);
     }
 
