@@ -103,6 +103,82 @@ describe("asks", () => {
   });
 });
 
+describe("readable asks", () => {
+  const card = ["--approve", "Adds the help link to the header.", "--decline", "Leaves the header as it is.", "--scope", "Nothing else changes.", "--effects", "none"];
+  const msg = (id: number) => JSON.parse(aos(["read", "--json", "-n", "100"]).out).find((m: any) => m.id === id);
+
+  test("the asking agent writes the card; the body still reads as plain text", () => {
+    const r = aos(["ask", "Can I move the help link?", ...card, "--details", "Branch task/demo-1. Diff: 3 lines.", "--json", "--as", "codex"]);
+    expect(r.code).toBe(0);
+    const m = JSON.parse(r.out);
+    expect(m.meta).toEqual({ question: "Can I move the help link?", approve: "Adds the help link to the header.", decline: "Leaves the header as it is.", scope: "Nothing else changes.", effects: "none", details: "Branch task/demo-1. Diff: 3 lines." });
+    expect(m.body.split("\n")[0]).toBe("Can I move the help link?");
+    expect(m.body).toContain("Decline: Leaves the header as it is.");
+    expect(aos(["inbox", "--as", "jeff"], human).out).toContain("Can I move the help link?");
+  });
+
+  test("a card needs one question, both outcomes and its effects", () => {
+    expect(aos(["ask", "Move the link", ...card, "--as", "codex"]).err).toContain("question mark");
+    expect(aos(["ask", "Can I move it?", "--approve", "Moves it.", "--effects", "none", "--as", "codex"]).err).toContain("--decline");
+    expect(aos(["ask", "Can I move it?", "--approve", "Moves it.", "--decline", "Leaves it."]).code).toBe(1);
+    expect(aos(["ask", "Can I move it?", "--approve", "Moves it.", "--decline", "Leaves it.", "--as", "codex"]).err).toContain("--effects");
+    expect(aos(["ask", "Can I move it?", "--approve", "Moves it.", "--decline", "Leaves it.", "--effects", "public,teleport", "--as", "codex"]).err).toContain("unknown effect: teleport");
+    const ok = JSON.parse(aos(["ask", "Can I publish the post?", "--approve", "Posts it.", "--decline", "Keeps the draft.", "--effects", "public, costs", "--json", "--as", "codex"]).out);
+    expect(ok.meta.effects).toBe("public,costs");
+    expect(ok.body).toContain("Effects: Goes public, Costs money");
+  });
+
+  test("a free-text ask is unchanged", () => {
+    const m = JSON.parse(aos(["ask", "Merge PR 4?", "--json", "--as", "codex"]).out);
+    expect(m.body).toBe("Merge PR 4?");
+    expect(m.meta).toEqual({});
+  });
+
+  test("a replacement closes the old ask without deciding it, and nothing can decide it later", () => {
+    aos(["ask", "Can I update two guides?", ...card, "--as", "codex"]);
+    const r = aos(["ask", "Can I update three guides?", ...card, "--replaces", "1", "--as", "codex"]);
+    expect(r.out).toContain("#1 is now replaced");
+    const old = msg(1);
+    expect(old.state).toBe("replaced");
+    expect(old.meta.replaced_by).toBe("2");
+    expect(old.decided_by).toBeNull();
+    expect(old.body).toContain("Can I update two guides?");
+    expect(msg(2).meta.replaces).toBe("1");
+    expect(aos(["thread", "1"]).out).toContain("Replaced by #2");
+
+    for (const verb of [["approve"], ["deny"], ["answer", "Yes, go ahead."]]) {
+      const stale = aos(["decide", "1", ...verb]);
+      expect(stale.code).toBe(1);
+      expect(stale.err).toContain("was replaced by #2");
+    }
+    expect(msg(1).state).toBe("replaced");
+    expect(msg(1).answer).toBeNull();
+
+    const w = aos(["wait", "1", "--timeout", "5"]);
+    expect(w.code).toBe(5);
+    expect(w.out).toContain("Wait on #2");
+
+    expect(aos(["decide", "2", "approve"]).code).toBe(0);
+    expect(aos(["wait", "2", "--timeout", "5"]).code).toBe(0);
+  });
+
+  test("only the author replaces an ask, and a decided ask is never replaced", () => {
+    aos(["ask", "Can I ship?", ...card, "--as", "codex"]);
+    const other = aos(["ask", "Can I ship today?", ...card, "--replaces", "1", "--as", "claude-code"]);
+    expect(other.code).toBe(1);
+    expect(other.err).toContain("only its author");
+    expect(msg(1).state).toBe("open");
+
+    aos(["decide", "1", "approve"]);
+    const late = aos(["ask", "Can I ship today?", ...card, "--replaces", "1", "--as", "codex"]);
+    expect(late.code).toBe(1);
+    expect(late.err).toContain("Its decision stands");
+    expect(msg(1).state).toBe("approved");
+    const asks = JSON.parse(aos(["read", "--json", "-n", "100"]).out).filter((m: any) => m.kind === "ask");
+    expect(asks.length).toBe(1);
+  });
+});
+
 describe("tasks", () => {
   test("a claimed task cannot be claimed by another agent", () => {
     aos(["task", "add", "Install the board", "--as", "codex"]);
@@ -177,6 +253,32 @@ describe("server", () => {
       const woke = readFileSync(out, "utf8");
       expect(woke).toContain(body);
       expect(woke).toContain("AGENT=codex");
+    } finally {
+      srv.kill();
+    }
+  }, 20_000);
+
+  test("refuses a decision from an old tab on a replaced ask", async () => {
+    const port = 44000 + Math.floor(Math.random() * 1000);
+    const card = ["--approve", "Adds the link.", "--decline", "Leaves it.", "--effects", "none"];
+    aos(["ask", "Can I update two guides?", ...card, "--as", "codex"]);
+    aos(["ask", "Can I update three guides?", ...card, "--replaces", "1", "--as", "codex"]);
+    const srv = Bun.spawn(["bun", SERVER], { env: { ...process.env, AOS_HOME: home, AOS_PORT: String(port) }, stdout: "ignore", stderr: "ignore" });
+    try {
+      const base = `http://127.0.0.1:${port}`;
+      for (let i = 0; i < 50; i++) { try { await fetch(base + "/health"); break; } catch { await Bun.sleep(100); } }
+      const token = (await (await fetch(base + "/")).text()).match(/const TOKEN = "([a-f0-9]+)"/)![1];
+      const H = { "x-aos-token": token, "content-type": "application/json" };
+      for (const body of [{ decision: "approved" }, { decision: "denied" }, { decision: "answered", answer: "Yes, go ahead." }]) {
+        const stale = await fetch(base + "/api/asks/1/decide", { method: "POST", headers: H, body: JSON.stringify(body) });
+        expect(stale.status).toBe(409);
+        expect((await stale.json()).error).toContain("replaced by #2");
+      }
+      const st = await (await fetch(base + "/api/state", { headers: H })).json();
+      expect(st.messages.find((m: any) => m.id === 1).state).toBe("replaced");
+      expect(st.asks.map((m: any) => m.id)).toEqual([2]);
+      const ok = await fetch(base + "/api/asks/2/decide", { method: "POST", headers: H, body: JSON.stringify({ decision: "approved" }) });
+      expect(ok.status).toBe(200);
     } finally {
       srv.kill();
     }

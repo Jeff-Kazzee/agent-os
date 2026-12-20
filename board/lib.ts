@@ -337,16 +337,107 @@ export function recentAsksBy(author: string, limit = 10): Message[] {
     .reverse();
 }
 
+// A refusal the server reports as 409 Conflict, such as deciding a replaced ask.
+export class Conflict extends Error { status = 409; }
+
+// ---------- structured asks ----------
+// The asking agent writes the human summary. The card shows the question,
+// what approve and decline do, the scope and the effects. Details hold IDs,
+// commands, paths, diffs and test evidence. Every field lands in meta and in
+// a composed plain-text body, so the inbox, search and brain log still work.
+
+export const EFFECTS: Record<string, string> = {
+  public: "Goes public",
+  deletes: "Deletes something",
+  syncs: "Syncs to other machines",
+  costs: "Costs money",
+  access: "Grants access",
+};
+
+export type AskFields = {
+  question: string;
+  approve?: string;
+  decline?: string;
+  scope?: string;
+  effects?: string;
+  details?: string;
+};
+
+export function buildAsk(f: AskFields): { body: string; meta: Record<string, string> } {
+  const question = (f.question ?? "").trim();
+  const structured = [f.approve, f.decline, f.scope, f.effects, f.details].some((v) => v != null && String(v).trim() !== "");
+  if (!structured) return { body: question, meta: {} }; // legacy free-text ask
+  const approve = (f.approve ?? "").trim();
+  const decline = (f.decline ?? "").trim();
+  if (!question) throw new Error("a structured ask needs the question");
+  if (!question.endsWith("?")) throw new Error("the question must end with a question mark");
+  if (question.length > 200) throw new Error("keep the question under 200 characters; move detail to --details");
+  if (!approve || !decline) throw new Error("a structured ask needs both --approve and --decline");
+  const words = String(f.effects ?? "").split(/[,\s]+/).map((w) => w.trim().toLowerCase()).filter(Boolean);
+  if (!words.length) throw new Error(`say what the request does with --effects: none, or any of ${Object.keys(EFFECTS).join(", ")}`);
+  const bad = words.filter((w) => w !== "none" && !EFFECTS[w]);
+  if (bad.length) throw new Error(`unknown effect: ${bad.join(", ")}. Use none, or any of ${Object.keys(EFFECTS).join(", ")}`);
+  if (words.includes("none") && words.length > 1) throw new Error("--effects none cannot be combined with other effects");
+  const effects = words.includes("none") ? "none" : [...new Set(words)].join(",");
+  const scope = (f.scope ?? "").trim();
+  const details = (f.details ?? "").trim();
+  const lines = [question, `Approve: ${approve}`, `Decline: ${decline}`];
+  if (scope) lines.push(`Scope: ${scope}`);
+  lines.push(`Effects: ${effects === "none" ? "none" : effects.split(",").map((e) => EFFECTS[e]).join(", ")}`);
+  if (details) lines.push("", "Details:", details);
+  const meta: Record<string, string> = { question, approve, decline, effects };
+  if (scope) meta.scope = scope;
+  if (details) meta.details = details;
+  return { body: lines.join("\n"), meta };
+}
+
+// Post an ask. With `replaces`, the new ask supersedes one of the author's own
+// open asks in the same transaction: the old ask keeps its text and history,
+// moves to state "replaced", and can no longer be decided. A decided ask is
+// never replaced; its decision stands.
+export function postAsk(input: { author: string; channel: string; fields: AskFields; replaces?: number; extraMentions?: string[] }): Message {
+  const { body, meta } = buildAsk(input.fields);
+  if (!input.replaces) return postMessage({ author: input.author, channel: input.channel, body, kind: "ask", extraMentions: input.extraMentions, meta });
+  const oldId = input.replaces;
+  return db().transaction(() => {
+    const old = getMessage(oldId);
+    if (!old || old.kind !== "ask") throw new Error(`no ask #${oldId} to replace`);
+    if (old.author !== input.author) throw new Error(`#${oldId} belongs to ${old.author}; only its author can replace it`);
+    if (old.state === "replaced") throw new Error(`#${oldId} was already replaced by #${old.meta.replaced_by}`);
+    if (old.state !== "open") throw new Error(`#${oldId} is already ${old.state}, so it was not replaced. Its decision stands. Post a new ask without --replaces and say what changed.`);
+    const lines = body.split("\n");
+    lines.splice(1, 0, `Replaces: #${oldId}`);
+    const m = postMessage({
+      author: input.author, channel: input.channel, body: lines.join("\n"), kind: "ask",
+      extraMentions: input.extraMentions, meta: { ...meta, replaces: String(oldId) },
+    });
+    db().query("UPDATE messages SET state = 'replaced', meta = ? WHERE id = ?")
+      .run(JSON.stringify({ ...old.meta, replaced_by: String(m.id) }), oldId);
+    change("message_update", oldId);
+    postMessage({ author: input.author, body: `Replaced by #${m.id}. Review #${m.id} instead. Nothing was decided on #${oldId}.`, thread: oldId });
+    return m;
+  })();
+}
+
 // Deciding an ask updates its row and posts an answer into its thread,
 // so the asker sees it in the inbox like any other reply.
 export function decideAsk(id: number, decision: "approved" | "denied" | "answered" | "withdrawn", by: string, answer?: string): Message {
   const ask = getMessage(id);
   if (!ask) throw new Error(`no message #${id}`);
   if (ask.kind !== "ask" && ask.kind !== "permission") throw new Error(`#${id} is not an ask`);
+  const replaced = (m: Message) =>
+    new Conflict(`#${id} was replaced by #${m.meta.replaced_by}. Nothing was decided. Review #${m.meta.replaced_by} instead.`);
+  if (ask.state === "replaced") throw replaced(ask);
   if (ask.state !== "open") throw new Error(`#${id} is already ${ask.state}`);
-  db()
-    .query("UPDATE messages SET state = ?, answer = ?, decided_by = ?, decided_at = ? WHERE id = ?")
+  // Only an ask that is still open changes. Another process may have replaced or decided it since the read.
+  const r = db()
+    .query("UPDATE messages SET state = ?, answer = ?, decided_by = ?, decided_at = ? WHERE id = ? AND state = 'open'")
     .run(decision, answer ?? null, by, Date.now(), id);
+  if (!r.changes) {
+    const now = getMessage(id)!;
+    if (now.state === "replaced") throw replaced(now);
+    throw new Error(`#${id} is already ${now.state}`);
+  }
   change("message_update", id);
   // Tool permission verdicts go back through the channel. Only asks get a written answer in the thread.
   if (decision !== "withdrawn" && ask.kind === "ask") {
@@ -502,7 +593,7 @@ export function ago(ts: number): string {
 
 export function fmtMessage(m: Message): string {
   const where = m.thread ? `#${m.channel} > thread ${m.thread}` : `#${m.channel}`;
-  const tag = m.kind === "chat" ? "" : ` [${m.kind}${m.state ? `:${m.state}` : ""}]`;
+  const tag = m.kind === "chat" ? "" : ` [${m.kind}${m.state ? `:${m.state}` : ""}${m.meta?.replaced_by ? ` by #${m.meta.replaced_by}` : ""}]`;
   const replies = m.replies ? ` (${m.replies} replies)` : "";
   const lines = m.body.split(/\r?\n/);
   const head = `${m.id}  ${ago(m.ts)}  ${where}  ${m.author}${tag}${replies}`;

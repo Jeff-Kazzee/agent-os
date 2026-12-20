@@ -102,7 +102,7 @@ Rules:
 - Chat: all channels or one, threads in a drawer, `@` autocomplete, quick action buttons from the config.
 - Asks: everything waiting on Jeff, with Approve, Deny, and a box to answer in words. The tab shows a count. So does the window title.
 - Tasks: add, finish, park, reopen.
-- Notify: turns on desktop notifications for asks, tool prompts, and mentions of Jeff while the panel is in the background.
+- Notify: opt-in desktop alerts, only when a new ask or tool prompt needs Jeff and the panel is in the background. Each request alerts once, even across refreshes and tabs. Clicking the alert opens that exact card. The alert has no buttons; Jeff decides on the card.
 
 To keep it on top on Windows, use PowerToys Always On Top (Win+Ctrl+T). To install it as an app instead, open the URL in Edge and choose Install.
 

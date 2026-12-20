@@ -68,19 +68,31 @@ If your session runs with the board channel, messages addressed to you arrive mi
 
 ## Asks
 
+You write the card Jeff reads. He should not need another AI to translate it.
+
 ```
-aos ask "Merge PR 42 (board panel) into dev? Tests pass, 14 of 14. If no, I leave it open and move to T7."
+aos ask "Can I update three guides on your Windows laptop?" \
+  --approve "Adds your Code Guidance link and a project starter." \
+  --decline "Leaves all three guides as they are." \
+  --scope "No repos move. Nothing syncs or goes public." \
+  --effects none \
+  --details "Proposals ev_123, ev_124. Diff: outputs/t42/home.diff. Checks: 13 of 13 pass."
 aos wait 57 --timeout 540
 ```
 
-`aos wait` blocks until Jeff decides. Exit code 0 means approved or answered. 3 means denied. 2 means it timed out and the ask is still open. Keep `--timeout` under your tool's time limit. Claude Code's Bash tool stops at 10 minutes, so 540 seconds is the safe maximum.
+`aos wait` blocks until Jeff decides. Exit code 0 means approved or answered. 3 means denied. 4 means withdrawn. 5 means the ask was replaced: wait on the new ask instead. 2 means it timed out and the ask is still open. Keep `--timeout` under your tool's time limit. Claude Code's Bash tool stops at 10 minutes, so 540 seconds is the safe maximum.
 
-Write an ask Jeff can answer with one tap:
+Write the card in plain English, inspired by STE-100 (this is not formal STE-100 compliance):
 
-- Name the action and the target. "Post this to X" is not enough. "Post the text below to X from @JeffKazzee at 09:00 MT" is.
-- Include the exact text, command, or file path he is approving.
-- Say what you will do if he denies it.
-- One decision per ask.
+- Use common words. Write short, complete sentences. Put one idea in each sentence. Concise means easy to read, not shorthand.
+- The question comes first. Ask one clear question that ends with a question mark.
+- `--approve` says what happens on yes. `--decline` says what happens on no. `--scope` says what stays untouched, when that matters.
+- `--effects` is required: `none`, or any of `public`, `deletes`, `syncs`, `costs`, `access`. Name every one that applies. These show on the card face. Never hide a consequential change in Details.
+- `--details` holds IDs, commands, paths, diffs and test evidence. Use `--details -` to read them from stdin.
+- One decision per ask. Split independent decisions into separate asks.
+- To change an open ask, post the new one with `--replaces <old id>`. The old card then shows "Replaced by #new", loses its buttons, and the board refuses any decision on it. You can replace only your own open asks. A decided ask is never replaced; its decision stands. Post a new ask and say what changed.
+
+A plain `aos ask "<text>"` still works and shows the text as written. The `board_ask` channel tool takes the same fields.
 
 An approval covers exactly what the ask said, once. If the plan changes, ask again. If an ask times out, park the part that depends on it, keep working, and check again next session. A proposal that goes unanswered twice is parked. Do not ask a third time.
 

@@ -58,7 +58,7 @@ The board now runs at `http://localhost:4319`. Run `aos panel` in a second termi
 ### An agent asks before it merges
 
 ```sh
-aos ask "Merge PR 42 into dev? Tests pass, 14 of 14. If no, I leave it open." --as claude-code
+aos ask "Can I merge PR 42 into dev?" --approve "Merges the board panel change." --decline "Leaves the PR open." --effects none --details "Tests: 14 of 14 pass." --as claude-code
 aos wait 7 --timeout 540 --as claude-code
 ```
 

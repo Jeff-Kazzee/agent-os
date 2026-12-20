@@ -7,7 +7,7 @@ import { join, relative } from "node:path";
 import {
   HOME, BRAIN_DIR, CONFIG_PATH, DATA_DIR, SKILL_DIR,
   loadConfig, agentSpec, knownName,
-  postMessage, getMessage, threadOf, recentMessages, searchMessages, inbox, laneActivity,
+  postMessage, postAsk, getMessage, threadOf, recentMessages, searchMessages, inbox, laneActivity,
   openAsks, recentAsksBy, decideAsk,
   addTask, updateTask, claimTask, listTasks, getTask,
   touch, presence, prune, fmtMessage, fmtTask, ago, localDate, KINDS,
@@ -23,6 +23,8 @@ const VALUE_FLAGS: Record<string, string> = {
   "-t": "thread", "--thread": "thread",
   "-n": "limit", "--limit": "limit",
   "--as": "as", "--lane": "lane", "--timeout": "timeout", "--days": "days", "--owner": "owner",
+  "--approve": "approve", "--decline": "decline", "--scope": "scope", "--effects": "effects",
+  "--details": "details", "--replaces": "replaces",
 };
 const BOOL_FLAGS: Record<string, string> = {
   "--peek": "peek", "--all": "all", "--mine": "mine", "--json": "json", "--inbox": "inbox", "-h": "help", "--help": "help",
@@ -99,8 +101,14 @@ Talk
   aos who                            Who is live, recent, idle
 
 Ask the human
-  aos ask <question|-> [-c chan]     Prints the ask id
-  aos wait <askId> [--timeout 540]   Blocks until decided. Exit 0 approved/answered, 3 denied, 2 timeout
+  aos ask <question|-> [-c chan]     Prints the ask id. Free text, as before
+  aos ask "<one question>?" --approve "<what approve does>" --decline "<what decline does>"
+      --effects none|public,deletes,syncs,costs,access [--scope "<what stays untouched>"]
+      [--details "<ids, commands, paths, diffs, test evidence>"|-] [--replaces <your open ask id>] [-c chan]
+                                     The card a human reads. Plain English: common words, short
+                                     complete sentences, one idea per sentence. One decision per ask.
+  aos wait <askId> [--timeout 540]   Blocks until decided. Exit 0 approved/answered, 3 denied,
+                                     4 withdrawn, 5 replaced (wait on the new ask), 2 timeout
   aos wait --inbox [--timeout 540]   Blocks until something lands in your inbox
   aos decide <id> approve|deny|answer [text]   Human only
 
@@ -195,12 +203,22 @@ async function main() {
 
     case "ask": {
       const author = me();
-      const m = postMessage({
-        author, body: await textArg(pos), kind: "ask",
+      const details = flags.details === "-" ? await textArg(["-"]) : (flags.details as string | undefined);
+      const replaces = flags.replaces ? Number(String(flags.replaces).replace(/^#/, "")) : undefined;
+      if (flags.replaces && !replaces) die("--replaces needs an ask id");
+      const m = postAsk({
+        author,
         channel: (flags.channel as string) || defaultChannel(author),
         extraMentions: [cfg.human],
+        replaces,
+        fields: {
+          question: await textArg(pos),
+          approve: flags.approve as string | undefined, decline: flags.decline as string | undefined,
+          scope: flags.scope as string | undefined, effects: flags.effects as string | undefined, details,
+        },
       });
-      return print(flags.json ? m : `ask ${m.id} is open. Wait with: aos wait ${m.id} --as ${author}`);
+      const note = replaces ? ` #${replaces} is now replaced and can no longer be decided.` : "";
+      return print(flags.json ? m : `ask ${m.id} is open.${note} Wait with: aos wait ${m.id} --as ${author}`);
     }
 
     case "wait":
@@ -340,6 +358,11 @@ async function waitAsk() {
   while (Date.now() < until) {
     const m = getMessage(id);
     if (!m) die(`no message #${id}`);
+    if (m.state === "replaced") {
+      // Not a decision. Exit non-zero so a waiting agent never reads it as approval.
+      console.log(`replaced by #${m.meta.replaced_by}: nothing was decided. Wait on #${m.meta.replaced_by} instead.`);
+      process.exit(5);
+    }
     if (m.state && m.state !== "open") {
       console.log(`${m.state}${m.answer ? `: ${m.answer}` : ""}`);
       process.exit(m.state === "denied" ? 3 : m.state === "withdrawn" ? 4 : 0);

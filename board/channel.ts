@@ -12,7 +12,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { ListToolsRequestSchema, CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
-  loadConfig, knownName, postMessage, getMessage, threadOf, recentMessages, inbox, markRead,
+  loadConfig, knownName, postMessage, postAsk, getMessage, threadOf, recentMessages, inbox, markRead,
   maxMessageId, decideAsk, setLive, fmtMessage, type Message,
 } from "./lib.ts";
 
@@ -72,10 +72,22 @@ const TOOLS = [
   },
   {
     name: "board_ask",
-    description: `Ask ${cfg.human} for a decision or approval. Returns the ask id. The answer arrives later as a channel message in the ask's thread.`,
+    description: [
+      `Ask ${cfg.human} for a decision or approval. Returns the ask id. The answer arrives later as a channel message in the ask's thread.`,
+      `Write the card ${cfg.human} reads yourself, in plain English inspired by STE-100: common words, short complete sentences, one idea per sentence. Easy to read, not shorthand.`,
+      `question: one clear question that ends with "?". approve: what happens on yes. decline: what happens on no. scope: what stays untouched, when that matters.`,
+      `effects: "none", or any of public, deletes, syncs, costs, access. Never hide one of these in details.`,
+      `details: IDs, commands, paths, diffs and test evidence. One decision per ask; split independent decisions into separate asks.`,
+      `replaces: the id of your own open ask that this one supersedes. The old ask can then no longer be decided.`,
+      `Passing only question still works and posts free text.`,
+    ].join(" "),
     inputSchema: {
       type: "object",
-      properties: { question: { type: "string" }, channel: { type: "string" } },
+      properties: {
+        question: { type: "string" }, channel: { type: "string" },
+        approve: { type: "string" }, decline: { type: "string" }, scope: { type: "string" },
+        effects: { type: "string" }, details: { type: "string" }, replaces: { type: "string" },
+      },
       required: ["question"],
     },
   },
@@ -107,8 +119,13 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
       return text(`posted ${m.id} in #${m.channel}`);
     }
     case "board_ask": {
-      const m = postMessage({ author: AGENT, body: a.question, kind: "ask", channel: a.channel || lane(), extraMentions: [cfg.human] });
-      return text(`ask ${m.id} is open. Keep working on anything that does not depend on it.`);
+      const m = postAsk({
+        author: AGENT, channel: a.channel || lane(), extraMentions: [cfg.human],
+        replaces: a.replaces ? Number(String(a.replaces).replace(/^#/, "")) : undefined,
+        fields: { question: a.question, approve: a.approve, decline: a.decline, scope: a.scope, effects: a.effects, details: a.details },
+      });
+      const note = a.replaces ? ` #${a.replaces} is now replaced and can no longer be decided.` : "";
+      return text(`ask ${m.id} is open.${note} Keep working on anything that does not depend on it.`);
     }
     case "board_inbox": {
       const box = inbox(AGENT);

@@ -155,6 +155,26 @@
   .decision .answer { margin-top: 4px; color: var(--ink-2); }
   .decision .btn:not(.primary):not(.quiet) { background: transparent; border-color: rgba(235, 231, 223, .22); }
   .decision .btn:not(.primary):not(.quiet):hover { border-color: rgba(235, 231, 223, .45); }
+
+  /* Structured asks: the question first, then what each answer does, then effects. Details fold away. */
+  .ask-q { font-size: 15px; font-weight: 600; line-height: 1.4; margin: 1px 0 8px; overflow-wrap: anywhere; }
+  .ask-out { margin: 0 0 8px; display: grid; gap: 6px; }
+  .ask-out > div { display: grid; grid-template-columns: 5.2em 1fr; gap: 8px; }
+  .ask-out dt { font-weight: 600; color: var(--ink-2); }
+  .ask-out dd { margin: 0; overflow-wrap: anywhere; }
+  .effects { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .effects li { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--signal); color: var(--signal); }
+  .effects.none li { border: 0; padding: 0; border-radius: 0; color: var(--muted); font-weight: 500; }
+  .ask-ref { display: inline-block; font-size: 12px; color: var(--ink-2); margin: 0 0 8px; }
+  .ask-ref button, .replaced-by button { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+  details.ask-details { margin: 0 0 8px; }
+  details.ask-details summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--ink-2); width: fit-content; border-radius: 6px; }
+  details.ask-details summary:hover { color: var(--ink); }
+  details.ask-details .detail-body { margin-top: 6px; font: 11.5px/1.5 var(--code); color: var(--ink-2); background: var(--ground); border: 1px solid var(--rule); border-radius: 7px; padding: 7px 9px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+  .replaced-by { margin: 0 0 8px; padding: 7px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--rule); font-weight: 600; }
+  .msg.replaced .ask-q, .msg.replaced .ask-out, .msg.replaced > div > .text { color: var(--muted); }
+  .msg.spot { outline: 2px solid var(--signal); outline-offset: -2px; border-radius: 10px; }
+  .ask-card .btns .btn { min-height: 34px; }
   .btns { display: flex; gap: 6px; flex-wrap: wrap; }
   .btn { height: 30px; padding: 0 12px; border-radius: 8px; font-weight: 600; font-size: 13px; border: 1px solid var(--rule); color: var(--ink); background: var(--surface); }
   .btn:hover { border-color: var(--faint); }
@@ -304,7 +324,7 @@ const S = {
   human: "", names: [], channels: [], agents: [], presence: new Map(),
   messages: new Map(), tasks: new Map(), quick: [],
   channel: load("channel") || "all", tab: "chat", thread: null, connected: false, fresh: new Set(),
-  look: new Map(),
+  look: new Map(), open: new Set(), spot: 0,
 };
 
 function load(k) { try { return localStorage.getItem("aos." + k); } catch { return null; } }
@@ -437,7 +457,9 @@ function msgHTML(m, prev, inThread) {
   if (m.kind === "ask" || m.kind === "permission") body = decisionHTML(m);
   const replies = !inThread && m.replies ? `<button class="replies" data-thread="${m.id}">${ICON_THREAD}${m.replies} ${m.replies === 1 ? "reply" : "replies"}</button>` : "";
   const act = !inThread ? `<div class="act"><button data-thread="${m.id}">Reply in thread</button></div>` : "";
-  return `<article class="msg${cont ? " cont" : ""}${fresh}" data-id="${m.id}">
+  const dec = m.kind === "ask" || m.kind === "permission";
+  const extra = dec ? ` tabindex="-1" aria-labelledby="q-${m.id}" data-fk="card-${m.id}"` : "";
+  return `<article class="msg${cont ? " cont" : ""}${fresh}${m.state === "replaced" ? " replaced" : ""}${S.spot === m.id ? " spot" : ""}" data-id="${m.id}"${extra}>
     ${badge(m.author)}
     <div>
       <div class="head"><span class="who">${esc(m.author)}</span>${where(m, inThread)}${stamp(m)}</div>
@@ -457,23 +479,58 @@ function activityHTML(m) {
 
 function decisionHTML(m) {
   const perm = m.kind === "permission";
+  const meta = m.meta || {};
   const [first, ...rest] = String(m.body).split("\n");
-  const question = perm
-    ? `<div class="text">Wants to run ${esc(first)}</div>`
-    : `<div class="text">${rich(m.body)}</div>`;
   const preview = perm && rest.length ? `<pre>${esc(rest.join("\n"))}</pre>` : "";
+  const goto = (n) => `<button type="button" data-goto="${esc(n)}" data-fk="goto-${m.id}">#${esc(n)}</button>`;
+  let question;
+  if (perm) question = `<div class="text" id="q-${m.id}">Wants to run ${esc(first)}</div>`;
+  else if (meta.question) {
+    const fx = String(meta.effects || "none").split(",").filter((e) => e && e !== "none");
+    const row = (k, v) => v ? `<div><dt>${k}</dt><dd>${rich(v)}</dd></div>` : "";
+    question = `<div class="ask-q" id="q-${m.id}">${rich(meta.question)}</div>
+      <dl class="ask-out">${row("Approve", meta.approve)}${row("Decline", meta.decline)}${row("Scope", meta.scope)}</dl>
+      <ul class="effects${fx.length ? "" : " none"}" aria-label="Effects">${fx.length ? fx.map((e) => `<li>${esc(EFFECT_LABELS[e] || e)}</li>`).join("") : "<li>Nothing goes public, is deleted, syncs, costs money or grants access</li>"}</ul>
+      ${meta.replaces ? `<span class="ask-ref">Replaces ${goto(meta.replaces)}</span>` : ""}
+      <details class="ask-details" data-d="${m.id}"${S.open.has(String(m.id)) ? " open" : ""}><summary data-fk="sum-${m.id}">Details</summary><div class="detail-body">${rich(`Request #${m.id} from ${m.author}` + (meta.details ? "\n\n" + meta.details : ""))}</div></details>`;
+  } else question = `<div class="text" id="q-${m.id}">${rich(m.body)}</div>`;
+  if (m.state === "replaced") {
+    return `<div class="replaced-by" role="note">Replaced by ${goto(meta.replaced_by)}. Nothing was decided here.</div>${question}
+      <div class="decision closed"><div class="state">Replaced by #${esc(meta.replaced_by)}. No action is possible on this request.</div></div>`;
+  }
   if (m.state === "open") {
+    const label = `request #${m.id}`;
     const btns = perm
-      ? `<button class="btn primary" data-decide="${m.id}" data-v="approved">Allow</button><button class="btn" data-decide="${m.id}" data-v="denied">Deny</button>`
-      : `<button class="btn primary" data-decide="${m.id}" data-v="approved">Approve</button><button class="btn" data-decide="${m.id}" data-v="denied">Deny</button><button class="btn quiet" data-replyto="${m.id}">Answer</button>`;
+      ? `<button class="btn primary" data-decide="${m.id}" data-v="approved" data-fk="ap-${m.id}" aria-label="Allow ${label}">Allow</button><button class="btn" data-decide="${m.id}" data-v="denied" data-fk="de-${m.id}" aria-label="Deny ${label}">Deny</button>`
+      : `<button class="btn primary" data-decide="${m.id}" data-v="approved" data-fk="ap-${m.id}" aria-label="Approve ${label}">Approve</button><button class="btn" data-decide="${m.id}" data-v="denied" data-fk="de-${m.id}" aria-label="Decline ${label}">${meta.question ? "Decline" : "Deny"}</button><button class="btn quiet" data-replyto="${m.id}" data-fk="an-${m.id}">Answer</button>`;
     return `${question}<div class="decision"><div class="state">${perm ? "Tool approval needed" : "Waiting on you"}</div>${preview}
       <div class="btns">${btns}</div>
-      <div class="reply-row" id="rr-${m.id}"><input placeholder="Your answer" data-answer="${m.id}" aria-label="Answer"><button class="btn primary" data-answerbtn="${m.id}">Send</button></div>
+      <div class="reply-row" id="rr-${m.id}"><input placeholder="Your answer" data-answer="${m.id}" data-fk="in-${m.id}" aria-label="Answer request #${m.id}"><button class="btn primary" data-answerbtn="${m.id}">Send</button></div>
     </div>`;
   }
-  const verdict = { approved: perm ? "Allowed" : "Approved", denied: "Denied", answered: "Answered", withdrawn: "Withdrawn" }[m.state] || m.state;
+  const verdict = { approved: perm ? "Allowed" : "Approved", denied: meta.question ? "Declined" : "Denied", answered: "Answered", withdrawn: "Withdrawn" }[m.state] || m.state;
   return `${question}<div class="decision closed">${preview}<div class="state"><span class="${m.state === "denied" ? "denied" : ""}">${verdict}</span>${m.decided_by ? ` by ${esc(m.decided_by)}` : ""}${m.decided_at ? `, ${ago(m.decided_at)}` : ""}</div>
     ${m.answer ? `<div class="answer">${rich(m.answer)}</div>` : ""}</div>`;
+}
+const EFFECT_LABELS = { public: "Goes public", deletes: "Deletes something", syncs: "Syncs to other machines", costs: "Costs money", access: "Grants access" };
+
+// Re-render a list without losing the reader's place: focus, open answers and their text.
+function rerender(root, html) {
+  const a = document.activeElement;
+  const fk = a && root.contains(a) ? a.dataset.fk : null;
+  const sel = fk && a.tagName === "INPUT" ? [a.selectionStart, a.selectionEnd] : null;
+  const drafts = [...root.querySelectorAll(".reply-row.on input")].map((i) => [i.dataset.answer, i.value]);
+  root.innerHTML = html;
+  for (const [id, v] of drafts) {
+    const i = root.querySelector(`[data-answer="${id}"]`);
+    if (i) { i.closest(".reply-row").classList.add("on"); i.value = v; }
+  }
+  if (fk) {
+    // If the control is gone (the request was just decided or replaced), keep focus on its card.
+    const id = (fk.match(/-(\d+)$/) || [])[1];
+    const el = root.querySelector(`[data-fk="${fk}"]`) || (id && root.querySelector(`[data-fk="card-${id}"]`));
+    if (el) { el.focus({ preventScroll: true }); if (sel && el.setSelectionRange) el.setSelectionRange(sel[0], sel[1]); }
+  }
 }
 
 // ---------- renderers ----------
@@ -489,7 +546,7 @@ function renderFeed() {
       html += msgHTML(m, prev, false);
       prev = m;
     }
-    $("#feed").innerHTML = html;
+    rerender($("#feed"), html);
   }
   const ch = S.channel === "all" ? "general" : S.channel;
   $("#input").placeholder = `Message #${ch}`;
@@ -539,9 +596,9 @@ function renderAsks() {
   $("#waiting").hidden = !open.length || S.tab !== "chat";
   $("#waitingText").textContent = open.length === 1 ? "1 decision is waiting on you" : `${open.length} decisions are waiting on you`;
   const card = (m) => msgHTML({ ...m, replies: 0 }, null, true).replace('class="msg', 'class="msg ask-card');
-  $("#asks").innerHTML =
+  rerender($("#asks"),
     (open.length ? `<div class="section">Waiting on you <span class="n">${open.length}</span></div>` + open.map(card).join("") : `<div class="empty"><strong>Nothing is waiting on you</strong>Agents ask from their sessions with <code>aos ask</code>. Their questions land here.</div>`) +
-    (closed.length ? `<div class="section">Decided recently</div>` + closed.map(card).join("") : "");
+    (closed.length ? `<div class="section">Decided or replaced recently</div>` + closed.map(card).join("") : ""));
   document.title = (open.length ? `(${open.length}) ` : "") + "Board";
 }
 
@@ -568,7 +625,7 @@ function renderThread() {
   const root = items[0];
   $("#threadWhere").textContent = root ? `#${root.channel}` : "";
   let prev = null;
-  $("#threadFeed").innerHTML = items.map((m) => { const h = msgHTML(m, prev, true); prev = m; return h; }).join("");
+  rerender($("#threadFeed"), items.map((m) => { const h = msgHTML(m, prev, true); prev = m; return h; }).join(""));
   const f = $("#threadScroll"); f.scrollTop = f.scrollHeight;
 }
 
@@ -584,22 +641,66 @@ function markSeen() {
 
 // ---------- notifications ----------
 
+// Alerts are opt-in (the bell asks the browser once) and only for a new decision.
+// One alert per request across refreshes and tabs: the highest alerted id is kept in localStorage.
+// The alert has no buttons. Clicking it opens that exact card; deciding still happens on the card.
+// One alert per request, across refreshes and open tabs. Each request gets its own stored
+// mark, so two requests that arrive together never hide each other. A short lock per
+// request covers two tabs that get the same event at once.
+function needsAlert(m) {
+  return m.author !== S.human && (m.kind === "ask" || m.kind === "permission") && m.state === "open"
+    && !load("alerted." + m.id);
+}
+function claimAlert(m) {
+  if (!needsAlert(m)) return false;
+  save("alerted." + m.id, String(Date.now()));
+  return !(document.visibilityState === "visible" && document.hasFocus());
+}
+// Forget alert marks older than 30 days.
+function pruneAlerts() {
+  try {
+    const old = Date.now() - 30 * 864e5;
+    for (const k of Object.keys(localStorage)) if (k.startsWith("aos.alerted.") && Number(localStorage.getItem(k)) < old) localStorage.removeItem(k);
+  } catch {}
+}
 function notifyFor(m) {
-  if (m.author === S.human) return;
-  const forYou = m.mentions.includes(S.human) || m.mentions.includes("all") || m.kind === "ask" || m.kind === "permission";
-  if (!forYou || (document.visibilityState === "visible" && document.hasFocus())) return;
-  if ("Notification" in window && Notification.permission === "granted") {
-    const title = m.kind === "ask" ? `${m.author} is asking` : m.kind === "permission" ? `${m.author} wants to run a tool` : m.author;
-    const n = new Notification(title, { body: m.body.slice(0, 180), tag: "aos-" + m.id });
-    n.onclick = () => { window.focus(); if (m.kind === "ask" || m.kind === "permission") setTab("asks"); n.close(); };
-  }
+  if (!("Notification" in window) || Notification.permission !== "granted" || !needsAlert(m)) return;
+  if (!navigator.locks) { if (claimAlert(m)) showAlert(m); return; }
+  navigator.locks.request("aos-alert-" + m.id, { ifAvailable: true }, async (lock) => {
+    if (!lock || !claimAlert(m)) return;
+    showAlert(m);
+    await new Promise((r) => setTimeout(r, 10000));
+  });
+}
+function showAlert(m) {
+  const meta = m.meta || {};
+  const title = m.kind === "permission" ? `Decision needed: ${m.author} wants to run a tool` : `Decision needed from ${m.author}`;
+  const text = meta.question || String(m.body).replace(/\s+/g, " ").slice(0, 160);
+  const n = new Notification(title, { body: `#${m.id}: ${text}\nOpen the board to review it.`, tag: "aos-ask-" + m.id });
+  n.onclick = () => { window.focus(); showAsk(m.id); n.close(); };
+}
+
+// Open the Asks tab on one request, scroll to it and move focus to it.
+function showAsk(id) {
+  id = Number(id);
+  if (!id) return;
+  setTab("asks");
+  history.replaceState(null, "", "#ask-" + id);
+  const card = $(`#asks [data-id="${id}"]`);
+  if (!card) { if (S.messages.has(id)) openThread(id); return; }
+  card.scrollIntoView({ block: "center" });
+  card.focus({ preventScroll: true });
+  S.spot = id;
+  card.classList.add("spot");
+  clearTimeout(showAsk.t);
+  showAsk.t = setTimeout(() => { S.spot = 0; document.querySelectorAll(".msg.spot").forEach((c) => c.classList.remove("spot")); }, 2400);
 }
 function syncNotif() {
   const b = $("#notifBtn");
   if (!("Notification" in window)) { b.hidden = true; return; }
   const on = Notification.permission === "granted";
   b.classList.toggle("active", on);
-  b.title = on ? "Notifications are on" : "Notify me about asks and mentions";
+  b.title = on ? "Alerts are on for new decisions" : "Alert me when a new decision needs me";
 }
 
 // ---------- composer menus: @ mentions and / quick actions ----------
@@ -676,8 +777,12 @@ async function send(body, extra = {}) {
 async function decide(id, decision, answer) {
   try {
     await api(`/api/asks/${id}/decide`, { decision, answer });
-    toast({ approved: "Approved", denied: "Denied", answered: "Answer sent" }[decision]);
-  } catch (e) { toast(e.message); }
+    toast({ approved: "Approved", denied: "Declined", answered: "Answer sent" }[decision]);
+  } catch (e) {
+    // The server refuses stale decisions, such as on a replaced request. Show why, then reload the cards.
+    toast(e.message);
+    boot().catch(() => {});
+  }
 }
 
 function setTab(t) {
@@ -707,6 +812,7 @@ document.addEventListener("click", (e) => {
   else if (t.dataset.tab) setTab(t.dataset.tab);
   else if (t.dataset.chan) { S.channel = t.dataset.chan; save("channel", S.channel); menu.classList.remove("on"); renderChannels(); renderFeed(); scrollFeed(true); }
   else if (t.dataset.thread) openThread(Number(t.dataset.thread));
+  else if (t.dataset.goto) showAsk(t.dataset.goto);
   else if (t.dataset.decide) decide(Number(t.dataset.decide), t.dataset.v);
   else if (t.dataset.replyto) { const r = document.querySelectorAll(`#rr-${t.dataset.replyto}`); r.forEach((x) => x.classList.add("on")); const i = [...r].find((x) => x.offsetParent)?.querySelector("input"); i && i.focus(); }
   else if (t.dataset.answerbtn) { const i = [...document.querySelectorAll(`[data-answer="${t.dataset.answerbtn}"]`)].find((x) => x.value.trim()); if (i) decide(Number(t.dataset.answerbtn), "answered", i.value.trim()); }
@@ -746,12 +852,17 @@ $("#notifBtn").onclick = async () => {
   if (Notification.permission === "granted") { toast("Notifications are on. Turn them off in the browser's site settings."); return; }
   await Notification.requestPermission(); syncNotif();
 };
+document.addEventListener("toggle", (e) => {
+  const d = e.target;
+  if (d.matches && d.matches("details[data-d]")) d.open ? S.open.add(d.dataset.d) : S.open.delete(d.dataset.d);
+}, true);
 document.addEventListener("visibilitychange", markSeen);
 window.addEventListener("focus", markSeen);
 setInterval(() => { renderRoster(); renderAsks(); }, 30000);
 
 syncNotif();
-boot().then(connect).catch((e) => { $("#feed").innerHTML = `<div class="empty"><strong>Could not load the board</strong>${esc(e.message)}. Check that aos serve is running.</div>`; connect(); });
+pruneAlerts();
+boot().then(() => { const h = location.hash.match(/^#ask-(\d+)$/); if (h) showAsk(h[1]); }).then(connect).catch((e) => { $("#feed").innerHTML = `<div class="empty"><strong>Could not load the board</strong>${esc(e.message)}. Check that aos serve is running.</div>`; connect(); });
 </script>
 </body>
 </html>

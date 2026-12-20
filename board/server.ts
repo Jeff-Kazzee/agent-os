@@ -239,7 +239,7 @@ const server = Bun.serve({
 
       return new Response("not found", { status: 404 });
     } catch (e: any) {
-      return json({ error: e?.message ?? String(e) }, 400);
+      return json({ error: e?.message ?? String(e) }, e?.status === 409 ? 409 : 400);
     }
   },
 });
