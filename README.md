@@ -4,6 +4,12 @@ One private repo where your coding agents start, for every project you have. It 
 
 It is a few short Markdown files and one script. Your projects stay in their own repos, and their own rules come first.
 
+## Optional Windows desktop
+
+[Agent OS Desktop](desktop/README.md) opens Workbench and Focus in a dedicated window. Choose project folders, browse and preview text, and open Explorer or Notepad. It starts with fictional tasks. Connecting an existing local Home board is optional. Your folders and private profile stay outside the distributable code.
+
+In PowerShell 7 with Node.js 22.13+ and Chrome or Edge, review and run `./desktop/tools/Install-Desktop.ps1`. Open **Agent OS Desktop** from Start. The original template workflow below works independently.
+
 ## Set it up
 
 1. Click **Use this template** on GitHub and make your copy **private**. It will list your projects and folders.

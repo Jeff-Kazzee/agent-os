@@ -1,0 +1,17 @@
+*
+!/.gitignore
+!/README.md
+!/glossary.json
+!/package.json
+!/public/
+!/server/
+!/test/
+!/tools/
+!/public/*.js
+!/public/*.html
+!/public/*.css
+!/server/*.mjs
+!/test/*.mjs
+!/tools/*.mjs
+!/test/windows.ps1
+!/tools/Install-Desktop.ps1

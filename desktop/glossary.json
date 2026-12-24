@@ -1,0 +1,155 @@
+[
+  {
+    "term": "Mission",
+    "definition": "One outcome attached to one Home task. A mission can involve many attempts and still has one accountable owner.",
+    "aliases": []
+  },
+  {
+    "term": "Ensemble",
+    "definition": "A bounded team working toward one accepted plan. Each member has a role, a host, a budget and a way to prove the result.",
+    "aliases": [
+      "agent team"
+    ]
+  },
+  {
+    "term": "Swarm",
+    "definition": "An informal name for several agents working together. In this workspace, asking for a swarm means proposing an ensemble. It grants no additional permission to spawn or spend.",
+    "aliases": []
+  },
+  {
+    "term": "End to end",
+    "definition": "Follow one real outcome across intake, acceptance, execution, independent verification, decision and a matching receipt. An isolated pilot proves only the tested path.",
+    "aliases": [
+      "E2E"
+    ]
+  },
+  {
+    "term": "Plan",
+    "definition": "A version of the goal, checks, roles, dependencies, profiles and limits. Editing creates a new version. A proposal starts no worker.",
+    "aliases": [
+      "proposal"
+    ]
+  },
+  {
+    "term": "Acceptance",
+    "definition": "A person agrees to one plan revision. Dispatch is a separate action, even when a small fix offers both with a single explicit control.",
+    "aliases": []
+  },
+  {
+    "term": "Dispatch",
+    "definition": "A request to start the accepted generation on the selected host. It is not proof a worker started.",
+    "aliases": []
+  },
+  {
+    "term": "Generation",
+    "definition": "The particular authorized execution of a plan. Late observations from another generation cannot advance it.",
+    "aliases": []
+  },
+  {
+    "term": "Attempt",
+    "definition": "One worker’s try at a job. Retry gives it a new identity and keeps the previous failure and evidence.",
+    "aliases": []
+  },
+  {
+    "term": "Coordinator",
+    "definition": "The owner of sequencing and handoffs. It cannot grant itself permission to publish.",
+    "aliases": []
+  },
+  {
+    "term": "Worker",
+    "definition": "An agent or deterministic tool assigned one job with explicit boundaries. A job is the work, and a worker performs it.",
+    "aliases": [
+      "agent"
+    ]
+  },
+  {
+    "term": "Profile",
+    "definition": "A reusable starting point for model, reasoning, vetted skills, tools, permissions and host. Each attempt uses its accepted snapshot.",
+    "aliases": []
+  },
+  {
+    "term": "Waiting",
+    "definition": "Work blocked by another worker, an unavailable host or a decision. A dependency does not automatically need a human decision.",
+    "aliases": []
+  },
+  {
+    "term": "Needs you",
+    "definition": "The next safe step requires a human decision. A missing update by itself is uncertainty, not a decision.",
+    "aliases": []
+  },
+  {
+    "term": "Evidence",
+    "definition": "A result linked to the exact input or candidate. An agent’s summary is a report until a separate check supports it.",
+    "aliases": [
+      "proof"
+    ]
+  },
+  {
+    "term": "Verification",
+    "definition": "A separate check against agreed criteria. A finished chat, green status or high score alone cannot establish it.",
+    "aliases": []
+  },
+  {
+    "term": "Ask",
+    "definition": "A specific request for a human decision. A message, a reminder and opening a notification leave it undecided.",
+    "aliases": []
+  },
+  {
+    "term": "Approval",
+    "definition": "Permission for one named action on one exact revision and destination. A change invalidates that permission.",
+    "aliases": [
+      "verdict"
+    ]
+  },
+  {
+    "term": "Digest",
+    "definition": "A fingerprint of the exact content under review. A matching label or filename is insufficient.",
+    "aliases": []
+  },
+  {
+    "term": "Receipt",
+    "definition": "A record confirming what actually happened after an action. Approved and completed are separate states.",
+    "aliases": []
+  },
+  {
+    "term": "Stale",
+    "definition": "The host has not supplied a recent observation. The worker may still run. Reconcile before retrying.",
+    "aliases": []
+  },
+  {
+    "term": "Pause",
+    "definition": "Hold new work at a checkpoint. In-flight work can finish. Pause never certifies a stop.",
+    "aliases": []
+  },
+  {
+    "term": "Cancel",
+    "definition": "Request that execution end. The run remains unresolved until the host confirms cessation.",
+    "aliases": []
+  },
+  {
+    "term": "Caught up",
+    "definition": "You have reviewed known updates. Jobs may still be running and a deferred decision may still be open.",
+    "aliases": []
+  },
+  {
+    "term": "Home",
+    "definition": "The shared tasks, decisions, knowledge and history that Workbench and Focus refer to. One board, two views.",
+    "aliases": [
+      "Home OS"
+    ]
+  },
+  {
+    "term": "Workbench",
+    "definition": "The desktop workspace for planning and supervising missions. Strata is its default arrangement.",
+    "aliases": [
+      "Strata"
+    ]
+  },
+  {
+    "term": "Focus",
+    "definition": "The phone view for short check-ins, proof and decisions on the same work. Waterline separates what needs you from background work.",
+    "aliases": [
+      "Waterline"
+    ]
+  }
+]
