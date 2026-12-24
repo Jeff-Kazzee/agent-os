@@ -247,3 +247,27 @@ legend{padding:0}.pg h2.gap2{margin-top:20px}
 .wspreview>.row{padding:7px 14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .wspreview pre{margin:0;padding:8px 18px 24px;tab-size:4;font:13px/1.6 var(--m);white-space:pre;user-select:text}
 @media(max-width:800px){.wscrumb{flex-wrap:wrap}.wscrumb>.grow{min-width:100%}.wssplit{grid-template-columns:1fr;grid-template-rows:40% 60%}}
+.hc{flex:1;background:var(--pan);padding:24px clamp(16px,4vw,64px);overflow-wrap:anywhere}
+.hcbody{max-width:920px;margin:auto;display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.hcbody>div[role=status]:empty{display:none}
+.hc h1{font:600 25px/1.2 var(--d)}.hc h2{font:600 16px/1.4 var(--d)}
+.hcblock,.hccase{display:grid;gap:13px;grid-template-columns:minmax(0,1fr)}
+.hcblock{padding:18px 0;border-top:1px solid var(--line)}
+.hcgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px 18px}
+.hcfield{display:grid;gap:5px;font-weight:550;min-width:0}
+.hcfield :is(input,select,textarea){background:var(--card);border:1px solid var(--line2);border-radius:4px;padding:7px 9px;width:100%;font-weight:400;min-width:0}
+.hcfield textarea{resize:vertical}
+.hcflow,.hcrow,.hcfoot{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.hcflow{gap:3px;color:var(--mut);margin:5px 0}
+.hcflow li{flex:1;min-width:75px;border-top:3px solid var(--line);padding:7px 0}
+.hcflow .now{color:var(--run);font-weight:700;border-color:var(--run)}
+.hcitem{display:flex;align-items:center;gap:15px;border-bottom:1px solid var(--line);padding:12px 6px;flex-wrap:wrap}
+.hcitem:hover,.hc summary:hover{background:var(--hov)}
+.hc summary{cursor:pointer;font-weight:600;padding:8px 0}
+.hcsteps{list-style:decimal;margin:0 0 0 20px;line-height:2}
+.hctext{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.55 var(--m);background:var(--bg);padding:14px;margin:0;border-left:3px solid var(--line2)}
+.hctable{border-collapse:collapse;text-align:left;width:100%;font-variant-numeric:tabular-nums}
+.hctable :is(th,td){padding:8px 4px;border-bottom:1px solid var(--line)}
+.hcfoot{background:var(--pan);border-top:1px solid var(--line2);padding:12px 0;position:sticky;bottom:-24px}
+.hcfield:focus-within{scroll-margin-bottom:100px}
+.hc .b:disabled{opacity:.56;cursor:default}

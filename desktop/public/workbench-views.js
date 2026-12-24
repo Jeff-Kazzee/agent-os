@@ -1,5 +1,6 @@
 // Views. Each one is derived from the snapshot and local state, and returns fresh nodes.
 import { h, gl, ic, safeUrl } from './workbench-dom.js';
+import {experiments} from './climb.js';
 import {workspaces} from './workspaces.js';
 import * as W from './workbench-state.js';
 const { S, L, ACT, LANES, hm, ago, cap, jk, M, J, hostOf, hostName, laneOf, look, lost, blocked, offers, askOpen, evidence } = W;
@@ -304,7 +305,7 @@ function nav() {
   if (S.snap.home.live) {
     const home = S.snap.home, up = home.connected && !S.error;
     const items = [I('board','Home board','home',()=>ACT.go('home'),v==='home'||v==='board'),
-      folders, I('book','Glossary','glossary',()=>ACT.go('glossary'),v==='glossary')];
+      folders, S.snap.experiments && I('deci','Experiments','experiments',()=>ACT.go('experiments'),v==='experiments'), I('book','Glossary','glossary',()=>ACT.go('glossary'),v==='glossary')];
     if (!o) return h('nav.nav.rail.scr',{key:'rail','aria-label':'Main',style:{width:'44px'}},items);
     return [h('nav.nav.scr',{key:'nav','aria-label':'Main'},items,h('h2',null,'Requests'),
       up && home.asks.length ? home.asks.map(a=>ext(a.title,home.url+'/#ask-'+a.id,'ni')) :
@@ -333,7 +334,7 @@ const bars = () => [
   S.error && h('div.bar.bad', { key: 'err', role: 'alert' }, gl('gap', 'c-bad'), h('span.grow', null, h('b', null, 'Connection lost. '), `Showing what was known at ${hm(S.snap.now, 1)}. Actions are off until it returns. `, !/^(Disconnected|Offline)/.test(S.error) && S.error)),
   S.fault && h('div.bar.bad', { key: 'fault', role: 'alert' }, gl('cross', 'c-bad'), h('span.grow', null, h('b', null, `${S.fault.t} was not confirmed. Check the current state before retrying. `), S.fault.x), B('Dismiss', 'dismiss-fault', () => { S.fault = null; ACT.draw(); }, { c: 'q' })),
 ];
-const PAGES = { workspaces, chat, ask: askPage, new: newPage, plan: planPage, profiles: profilesPage, home: homePage, decisions: decisionsPage, machines: machinesPage, glossary: glossaryPage };
+const PAGES = { experiments, workspaces, chat, ask: askPage, new: newPage, plan: planPage, profiles: profilesPage, home: homePage, decisions: decisionsPage, machines: machinesPage, glossary: glossaryPage };
 const boardView = () => S.snap.home.live ? liveBoard(S.snap.home) : [head(), plan(), S.snap.home.readOnly && h('div.bar', null, 'Home viewer. Server execution is off.', B('Open Home OS', 'home', () => ACT.go('home'))), !S.snap.home.readOnly && !S.snap.missions.length && h('div.bar', { key: 'empty' }, h('span.grow', null, 'No missions yet. Start from a goal, or hand over one small fix.'), B([ic('plus'), 'New mission'], 'first', () => ACT.compose('ensemble'), { c: 'k' })), board(), dock()];
 export function app() {
   if (!S.snap) return h('div.boot', { key: 'boot' }, S.error ? [h('p', null, h('b', null, 'The workbench server is not answering.')), h('p', { role: 'alert' }, S.error), h('p.mut', null, 'It keeps trying.')] : 'Opening the workbench\u2026');
