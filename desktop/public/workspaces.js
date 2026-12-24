@@ -22,7 +22,7 @@ const invoke=(action,fields={})=>async()=>{
     if(result.cancelled)model.notice='No folder selected.';
     if(result.opened)model.notice=action==='editor'?'Sent to Notepad.':'Sent to Explorer.';
   }catch{
-    model.error=action==='pick'?'Choose a local project folder without links or hidden parents. Up to 16 folders and 5,000 entries per directory.':
+    model.error=action==='pick'?'Choose a local project folder without links or dot-prefixed parents. Up to 16 folders and 5,000 entries per directory.':
       action==='preview'?'Preview unavailable. Choose a regular UTF-8 text file up to 256 KiB. Links, binary files and protected items are excluded.':
       'This item is unavailable. Refresh or choose the folder again.';
   }finally{
@@ -43,7 +43,7 @@ export function workspaces(){
       error||notice||(pending==='pick'?'Select a project in the Windows folder picker.':pending?'Opening…':'Only folders you choose are available in this session. Files stay on this computer.')),
     !f?h('div.wsblank',null,h('div',null,ic('book'),h('h2',null,roots.length?'Select a workspace':'Open a local workspace'),
       h('p.mut',null,'Browse files and preview text here. Open a folder in Explorer or a text file in Notepad.'),
-      h('p.mut',null,'Hidden folders, common secret files and links are excluded.'))):
+      h('p.mut',null,'The name filter skips dot-prefixed paths and common secret names. Files and folders with the Windows Hidden attribute can still appear. Links are excluded.'))):
     [h('div.wscrumb.row',null,h('div.grow.row.scr',null,[f.name,...f.parts].map((part,i)=>[
       i>0&&h('span.mut',null,'/'),button(part,'crumb-'+i,invoke('up',{level:i}),{class:'q'})])),
       button('Refresh','refresh',invoke('list')),button('Explorer','explorer',invoke('explorer')),

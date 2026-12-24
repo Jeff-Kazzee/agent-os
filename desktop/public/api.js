@@ -15,8 +15,29 @@ export function desktopHeaders(){
   return value?{'X-Desktop-Session':value}:{};
 }
 if(sessionStorage.getItem('desktop-session')){
-  fetch('/api/window',{headers:{'X-Agile':'1',...desktopHeaders()},redirect:'error'})
-    .then(r=>r.ok&&r.text()).catch(()=>{});
+  // Reattach before the host's 4.5 s grace period. Discard heartbeats as they arrive.
+  let controller, retry;
+  async function attach(){
+    if(controller)return;
+    const active=controller=new AbortController();
+    try{
+      const response=await fetch('/api/window',{headers:{'X-Agile':'1',...desktopHeaders()},
+        redirect:'error',cache:'no-store',signal:active.signal});
+      if(response.status===401||response.status===403)return;
+      if(response.ok){
+        const reader=response.body.getReader();
+        while(!(await reader.read()).done){ /* keep the window alive */ }
+      }
+    }catch{ /* A broken stream can recover while the desktop is still open. */ }
+    if(!active.signal.aborted)retry=setTimeout(()=>{controller=null;attach()},500);
+  }
+  window.addEventListener('pagehide',()=>{
+    clearTimeout(retry);
+    controller?.abort();
+    controller=null;
+  });
+  window.addEventListener('pageshow',attach);
+  attach();
 }
 let current = null, issue = null, seq = 0, timer, inflight = false;
 const listeners = new Set();

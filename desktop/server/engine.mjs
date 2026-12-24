@@ -89,9 +89,10 @@ export function createEngine({path=':memory:',host=pilotHost,profiles=pilotProfi
       {A:'Analyze requirements',B:'Propose the smallest solution',C:'Find counterexamples',D:'Review trade-offs',Fixer:'Investigate and prepare the fix'};
     function add(role,title,dependencies=[]){
       const verify=role==='Evaluator';
+      const defaultId=(profiles[verify?1:0]||profiles[0]).id;
       const j={id:uuid(),role,title,goal:verify?'Independently check the exact submissions against the criteria.':title+' · '+goal,
         lane:'backlog',status:'draft',progress:'No attempt yet',blocker:dependencies.length?'Waiting for submissions':'',
-        next:'Accept the plan',usage:null,profile:validate(profiles[verify?1:0]||profiles[0]),dependencies,attempt:0,attempts:[],evidence:[],updatedAt:now(),threadUrl:null};
+        next:'Accept the plan',usage:null,profile:validate(db.get('profile',defaultId)),dependencies,attempt:0,attempts:[],evidence:[],updatedAt:now(),threadUrl:null};
       m.jobs.push(j);
     }
     for(const role of roles)add(role,names[role]);

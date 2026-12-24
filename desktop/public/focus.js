@@ -67,7 +67,7 @@ const S = {
   view: 'home', missionId: null, picked: false,
   pin: null, held: null, delta: null,
   sheet: null, sending: null, fail: null,
-  drafts: new Map(), convo: new Map(), expanded: new Set(), needKeys: null, toast: ''
+  drafts: new Map(), noteTargets: new Map(), convo: new Map(), expanded: new Set(), needKeys: null, toast: ''
 };
 const STALE_MS = 90_000, SEND_MS = 30_000;
 const now = () => Date.now() + S.offset;
@@ -524,10 +524,19 @@ const SHEETS = {
   talk(s) {
     const m = mission(s.m), j = jobOf(m, s.j); if (!j) return gone();
     const c = S.convo.get(JSON.stringify([m.id, j.id])), list = c?.messages, key = `msg:${m.id}/${j.id}`, me = w => /^(you|user)\b/i.test(w || '');
+    const target = S.noteTargets.get(key);
+    const moved = target && (target.attempt !== j.attempt || target.revision !== m.revision);
+    const current = { m: m.id, j: j.id, attempt: j.attempt, revision: m.revision };
     return [m.title, h2(s.pick ? 'Ask about this' : `Message ${j.title}`), s.pick && m.jobs.length > 1 && h('div', { class: 'chips', role: 'group', 'aria-label': 'Who to ask' }, m.jobs.map(x => h('button', { type: 'button', a: 'to', v: x.id, 'aria-pressed': String(x === j) }, x.title))),
       quietNote(m, j), c?.error && h('p', { class: 'er' }, `Couldn\u2019t load the conversation. ${c.error}`), !list && !c?.error && p('Loading the conversation.'), list && !list.length && p('No messages yet.'),
       list?.map(x => h('div', { class: `msg${me(x.who) ? ' me' : ''}` }, h('small', null, `${me(x.who) ? 'You' : x.who}, ${when(x.at)}`), h('span', null, x.text))),
-      offline(), S.snap.mode === 'pilot' ? [field(key, 'Note for this attempt', 'Write a note'), failure('message'), h('div', { class: 'stk' }, sendBtn('b k', 'message', { m: m.id, j: j.id }, 'Save note', 'message', stale() || !j.attempt)), p('Pilot workers cannot reply. Notes never approve or start work.')] : [p('Read-only here. Reply and manage permissions in T3 Code.'), link(c?.url || j.threadUrl, 'b q', 'Open the full conversation')]];
+      offline(), S.snap.mode === 'pilot' ? [
+        field(key, `Note for attempt ${target?.attempt ?? j.attempt}`, 'Write a note'),
+        moved && h('div', { class: 'al', role: 'alert' },
+          `Your draft is for attempt ${target.attempt}, plan revision ${target.revision}. The job changed. `,
+          off(btn('lk', 'moveNote', current, `Move draft to attempt ${j.attempt}, revision ${m.revision}`), stale() || !j.attempt || S.sending)),
+        failure('message'), h('div', { class: 'stk' }, sendBtn('b k', 'message', current, 'Save note', 'message', stale() || !j.attempt || moved)),
+        p('Pilot workers cannot reply. Notes never approve or start work.')] : [p('Read-only here. Reply and manage permissions in T3 Code.'), link(c?.url || j.threadUrl, 'b q', 'Open the full conversation')]];
   },
   reply() {
     const m = mission(S.pin.mission) || S.held.m;
@@ -646,10 +655,19 @@ const ACT = {
     if (!j || !failed(m, j) || j.attempt !== n) return render();
     if (await send('retry', 'retry', { missionId: mid, revision: m.revision, jobId: jid, attempt: n })) { S.sheet = S.sheet?.from || null; render(); toast('Retry accepted. The earlier attempt is kept.'); }
   },
+  moveNote(v) {
+    const { m: mid, j: jid, attempt, revision } = JSON.parse(v), m = mission(mid);
+    const key = `msg:${mid}/${jid}`;
+    if (!S.noteTargets.has(key) || m?.revision !== revision || jobOf(m, jid)?.attempt !== attempt) return render();
+    S.noteTargets.set(key, { attempt, revision });
+    S.fail = null; render(); $('#tx')?.focus();
+  },
   async message(v) {
     const { m: mid, j: jid } = JSON.parse(v), m = mission(mid), j = jobOf(m, jid), key = `msg:${mid}/${jid}`, text = draft(key); if (!j) return render();
     if (!text) { S.fail = { tag: 'message', text: 'Write a message first.' }; render(); return $('#tx')?.focus(); }
-    if (await send('message', 'message', { missionId: mid, revision: m.revision, jobId: jid, attempt: j.attempt, text })) { S.drafts.delete(key); const t = $('#tx'); if (t?.dataset.draft === key) t.value = ''; render(); say('Message accepted by the hub.'); }
+    const target = S.noteTargets.get(key);
+    if (!target || target.attempt !== j.attempt || target.revision !== m.revision) return render();
+    if (await send('message', 'message', { missionId: mid, jobId: jid, ...target, text })) { S.noteTargets.delete(key); S.drafts.delete(key); const t = $('#tx'); if (t?.dataset.draft === key) t.value = ''; render(); say('Message accepted by the hub.'); }
     loadConvo(mid, jid);
   },
   async refresh(id) { const m = mission(id); if (m && await send('refresh', 'refresh', { missionId: id, revision: m.revision })) { render(); if (!mission(id)?.receipt) toast('The hub is checking. There is no receipt yet.'); } }
@@ -660,7 +678,15 @@ document.addEventListener('click', e => {
   const dlg = $('#sheet');
   if (e.target === dlg && dlg.open) { const r = dlg.getBoundingClientRect(); if (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right) close(); }
 });
-document.addEventListener('input', e => { const k = e.target.dataset?.draft; if (k) S.drafts.set(k, e.target.value); });
+document.addEventListener('input', e => {
+  const key = e.target.dataset?.draft;
+  if (!key) return;
+  S.drafts.set(key, e.target.value);
+  if (S.sheet?.k !== 'talk') return;
+  const m = mission(S.sheet.m), j = jobOf(m, S.sheet.j);
+  if (!e.target.value) { S.noteTargets.delete(key); render(); }
+  else if (j && !S.noteTargets.has(key)) S.noteTargets.set(key, { attempt: j.attempt, revision: m.revision });
+});
 $('#sheet').addEventListener('cancel', e => { e.preventDefault(); S.sheet?.from ? back() : close(); });
 $('#sheet').addEventListener('close', () => { if (S.sheet && !$('#sheet').open) { S.sheet = null; shownSheet = null; render(); } });
 

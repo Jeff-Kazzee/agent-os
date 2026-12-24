@@ -11,7 +11,15 @@ const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE||'pl
 const root=fs.mkdtempSync(join(tmpdir(),'demo-'));
 const home=liveViewer(async path=>path==='/'?'const TOKEN = "'+'b'.repeat(32)+'";':JSON.stringify({now:Date.now(),tasks:[],asks:[]}));
 const calls=[],errors=[];
-const desktop={workspace:workspaceBroker({pick:async()=>root,open:(action,file)=>calls.push([action,file])})};
+let connections=0,stream;
+const desktop={attach(res){
+  connections++;
+  res.writeHead(200,{'content-type':'text/event-stream'});
+  res.write(': window\n\n');
+  if(connections===1)res.end();
+  else if(connections===2)res.destroy();
+  else stream=res;
+},workspace:workspaceBroker({pick:async()=>root,open:(action,file)=>calls.push([action,file])})};
 const {server,secret}=application(home,{desktop});
 let browser;
 try{
@@ -30,7 +38,20 @@ try{
   await page.goto(origin+'/?view=home#session='+secret);
   const click=name=>page.getByRole('button',{name,exact:true}).click();
   await click('Workspaces');
+  const deadline=Date.now()+4000;
+  while(!stream&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,40));
+  assert.equal(connections,3,'the window stream should recover from EOF and a dropped socket');
+  const closed=once(stream,'close');
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));
+  await Promise.race([closed,new Promise((_,reject)=>setTimeout(()=>reject(Error('stream still open')),1500))]);
+  await page.waitForTimeout(700);
+  assert.equal(connections,3,'no reconnect after pagehide');
+  const restored=page.waitForResponse(r=>r.url()===origin+'/api/window');
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await page.getByText(/Windows Hidden attribute/).waitFor();
+  await restored;
   await click('Choose folder');
+  assert.equal(connections,4);
   await click('Notes folder');
   await page.getByRole('searchbox').fill('read');
   assert.equal(await page.getByText('Other.txt').count(),0);
@@ -47,7 +68,7 @@ try{
   await click('Forget folder');
   await page.getByRole('heading',{name:'Open a local workspace'}).waitFor();
   assert.deepEqual(errors,[]);
-  console.log('PASS Workbench navigation, folder picker, filtering, safe text preview, Explorer and editor dispatch, reload and forget');
+  console.log('PASS stream reconnect and page lifecycle, Workbench navigation, folder picker, filtering, safe text preview, Explorer and editor dispatch, reload and forget');
 }finally{
   await browser?.close();server.close();fs.rmSync(root,{recursive:true,force:true});
 }

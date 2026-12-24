@@ -45,7 +45,24 @@ try{
   await until(()=>state().phase==='accepted');
   assert.equal(state().generation,0);
   await click(desk,/^Dispatch 5/i);
+  await until(()=>state().jobs.some(j=>j.status==='failed'));
+  const failed=state().jobs.find(j=>j.status==='failed');
+  await phone.goto(root+'/focus.html');
+  await click(phone,/See what stopped/);
+  await click(phone.locator('dialog[open]'),/^Message$/);
+  const note=phone.getByPlaceholder('Write a note');
+  await note.fill('Check the retry');
   await click(desk,/Start attempt 2/i);
+  const move=button(phone,/Move draft to attempt 2/);
+  await move.waitFor();
+  assert.equal(await note.inputValue(),'Check the retry');
+  assert.equal(await button(phone,/Save note/).isDisabled(),true);
+  await move.click();
+  const notes=async()=> (await engine.detail(state().id,failed.id)).messages.filter(x=>x.text==='Check the retry');
+  assert.equal((await notes()).length,0);
+  await click(phone,/Save note/);
+  await phone.waitForFunction(()=>document.querySelector('#tx')?.value==='');
+  assert.deepEqual((await notes()).map(x=>x.attempt),[2]);
   await until(()=>state().phase==='review');
   const m=state(),q=m.ask;
   const deep=root+'/focus.html?'+new URLSearchParams({mission:m.id,ask:q.id,rev:q.revision,digest:q.digest});
@@ -92,7 +109,7 @@ try{
     console.log('PASS · glossary search, session handoff, read-only Home tasks and native decision links.');
   }finally{await new Promise(resolve=>secure.server.close(resolve));hub.close()}
   assert.deepEqual(errors,[]);
-  console.log('PASS · Workbench proposal → accept → dispatch → retry → Focus deep link → stale refusal → current approval → Workbench receipt. Small fix verified.');
+  console.log('PASS · Workbench proposal → accept → dispatch → retry → explicit Focus draft move → Focus deep link → stale refusal → current approval → Workbench receipt. Small fix verified.');
 }catch(e){
   for(const page of [desk,phone])if(page)console.log((await page.locator('body').innerText()).slice(-1400));
   console.log('Phase:',state()?.phase);

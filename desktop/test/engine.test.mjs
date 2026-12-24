@@ -18,6 +18,18 @@ function harness(t,opts={}){
   const start=async(kind='ensemble')=>{await send('propose',draft(kind));await send('accept');await send('dispatch')};
   return {engine,m,send,start,step:()=>engine.step()};
 }
+test('plans use saved worker and verifier defaults without rewriting existing jobs',async t=>{
+  const {engine,send,m}=harness(t);
+  await send('propose',draft());
+  const first=m();
+  for(const profile of engine.snapshot().profiles)
+    await send('profile',{profile:{...profile,name:'Saved '+profile.name}});
+  await send('propose',draft('fix'));
+  const plans=engine.snapshot().missions;
+  assert.deepEqual(plans.find(p=>p.id===first.id).jobs,first.jobs);
+  assert.deepEqual(plans.find(p=>p.id!==first.id).jobs.map(j=>j.profile.name),['Saved Analyst','Saved Verifier']);
+});
+
 test('proposal cannot start work, edits invalidate acceptance, duplicate dispatch is idempotent',async t=>{
   const {engine,m,send,step}=harness(t);
   await send('propose',draft());await assert.rejects(send('dispatch'));await step();
