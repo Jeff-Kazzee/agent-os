@@ -331,7 +331,7 @@ function toast() {
 const bars = () => [
   S.snap.home.live && !S.snap.home.connected && !S.error && h('div.bar.bad', {key:'home-down',role:'alert'}, 'Home unavailable. Requests are unknown. ', S.snap.home.error),
   S.error && h('div.bar.bad', { key: 'err', role: 'alert' }, gl('gap', 'c-bad'), h('span.grow', null, h('b', null, 'Connection lost. '), `Showing what was known at ${hm(S.snap.now, 1)}. Actions are off until it returns. `, !/^(Disconnected|Offline)/.test(S.error) && S.error)),
-  S.fault && h('div.bar.bad', { key: 'fault', role: 'alert' }, gl('cross', 'c-bad'), h('span.grow', null, h('b', null, `${S.fault.t} did not go through. `), S.fault.x), B('Dismiss', 'dismiss-fault', () => { S.fault = null; ACT.draw(); }, { c: 'q' })),
+  S.fault && h('div.bar.bad', { key: 'fault', role: 'alert' }, gl('cross', 'c-bad'), h('span.grow', null, h('b', null, `${S.fault.t} was not confirmed. Check the current state before retrying. `), S.fault.x), B('Dismiss', 'dismiss-fault', () => { S.fault = null; ACT.draw(); }, { c: 'q' })),
 ];
 const PAGES = { workspaces, chat, ask: askPage, new: newPage, plan: planPage, profiles: profilesPage, home: homePage, decisions: decisionsPage, machines: machinesPage, glossary: glossaryPage };
 const boardView = () => S.snap.home.live ? liveBoard(S.snap.home) : [head(), plan(), S.snap.home.readOnly && h('div.bar', null, 'Home viewer. Server execution is off.', B('Open Home OS', 'home', () => ACT.go('home'))), !S.snap.home.readOnly && !S.snap.missions.length && h('div.bar', { key: 'empty' }, h('span.grow', null, 'No missions yet. Start from a goal, or hand over one small fix.'), B([ic('plus'), 'New mission'], 'first', () => ACT.compose('ensemble'), { c: 'k' })), board(), dock()];

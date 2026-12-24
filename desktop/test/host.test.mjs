@@ -14,7 +14,11 @@ import {digest} from '../server/pilot.mjs';
 
 test('hub and actual host process complete a review over stdio against a loopback T3 test double',{timeout:18000},async t=>{
   const cwd=mkdtempSync(join(tmpdir(),'agile-host-'));
-  t.after(()=>rmSync(cwd,{recursive:true}));
+  let child,end;
+  t.after(async()=>{
+    try{if(child && child.exitCode===null)child.kill();await end}
+    finally{rmSync(cwd,{recursive:true})}
+  });
   const starts=[],threads=new Map();
   const projectId='project-a',environmentId='env-a',provider='codex-a',model='model-a',host='lab';
   const modes={runtimeMode:'approval-required',interactionMode:'default'};
@@ -53,10 +57,9 @@ test('hub and actual host process complete a review over stdio against a loopbac
     endpoint:'http://127.0.0.1:'+endpoint.address().port+'/mcp',host,projectId,environmentId,provider,model,
     reasoning:'high',reasoningOption:'reasoningEffort',allowLaunch:true,isolatedProject:true,hostPolicyEnforced:true
   }));
-  const child=spawn(process.execPath,[fileURLToPath(new URL('../server/host.mjs',import.meta.url)),'--fixture'],
+  child=spawn(process.execPath,[fileURLToPath(new URL('../server/host.mjs',import.meta.url)),'--fixture'],
     {cwd,env:{AGENT_AGILE_T3_TOKEN:'synthetic-test-only',SystemRoot:process.env.SystemRoot},stdio:['pipe','pipe','inherit']});
-  const end=once(child,'exit');
-  t.after(async()=>{if(child.exitCode===null)child.kill();await end});
+  end=once(child,'exit');
   const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
   const h={id:host,async call(input){
     const id=randomUUID();child.stdin.write(JSON.stringify({...input,id,host})+'\n');

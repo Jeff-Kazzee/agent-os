@@ -82,10 +82,12 @@ function patch(a, b) {
   for (const { name, value } of [...b.attributes]) if (name !== 'style' && a.getAttribute(name) !== value) a.setAttribute(name, value);
   if (a.style && a.style.cssText !== b.style.cssText) a.style.cssText = b.style.cssText;
   for (const p of DATA) a[p] = b[p];
+  // Moving a newly selected option out of b can change b.value.
+  const value = b.value;
   render(a, [...b.childNodes]);
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(a.nodeName)) {
     if (a.type === 'checkbox' || a.type === 'radio') { if (a.checked !== b.checked) a.checked = b.checked; }
-    else if (a.value !== b.value) a.value = b.value;
+    else if (a.value !== value) a.value = value;
   }
 }
 

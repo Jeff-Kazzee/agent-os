@@ -104,7 +104,9 @@ export function createHub({path,hosts,readBoard,owner=null}){
     const h=routes.get(id);
     if(!h)throw Error('Choose a configured work host');
     let task;
-    if(type!=='profile'){
+    // A previously bound mission must remain stoppable and observable if Home changes.
+    const control=ref && (type==='cancel'||type==='refresh');
+    if(type!=='profile'&&!control){
       await updateBoard();
       const taskId=type==='propose'?f.taskId:ref.taskId;
       task=board.tasks.find(t=>t.id===taskId);
@@ -118,8 +120,8 @@ export function createHub({path,hosts,readBoard,owner=null}){
       });
       task={id:task.id,title:task.title,state:task.state};
     }
-    try{ingest(id,await h.call({op:'command',request,task}));last=Date.now()}
-    catch(e){last=0;throw e}
+    try{ingest(id,await h.call({op:'command',request,task}))}
+    finally{last=0} // A single host response cannot refresh the full snapshot.
   }
   return {snapshot,command,async detail(missionId,jobId){
     const ref=db.get('mission',missionId),host=routes.get(ref?.host);

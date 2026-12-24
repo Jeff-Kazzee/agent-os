@@ -26,7 +26,15 @@ async function propose(title,fix=false){
   assert.match(await desk.locator('textarea').first().inputValue(),fix?/invoice dates/:/changelog skill/);
   await desk.locator('textarea').first().fill(title);
   await desk.locator('textarea').nth(1).fill('Independent checks must pass');
+  let release;
+  const held=new Promise(resolve=>{release=resolve});
+  await desk.route('**/api/command',async route=>{
+    await held;await route.continue();
+  },{times:1});
   await click(desk,/Prepare a draft plan/i);
+  try{
+    assert.ok(await desk.locator('main textarea').first().isDisabled());
+  }finally{release()}
   await until(()=>state()?.goal===title);
   assert.equal(state().phase,'draft');
 }
@@ -40,15 +48,48 @@ try{
     p.on('console',m=>{if(m.type()==='error')console.log('Console error',m.text().slice(0,200))});
   }
   await desk.goto(root);
+  assert.equal(await desk.evaluate(async()=>{
+    const {render}=await import('/workbench-dom.js');
+    const select=values=>{
+      const s=document.createElement('select');
+      for(const v of values)s.add(new Option(v,v));
+      s.value=values.at(-1);return s;
+    };
+    const node=document.createElement('div');
+    render(node,[select(['first'])]);
+    render(node,[select(['first','last'])]);
+    return node.firstChild.value;
+  }),'last');
   await propose('Compare changelog rules');
+  // A committed edit with a lost reply must leave the user able to verify the outcome.
+  await desk.locator('main textarea').first().fill('Compare revised changelog rules');
+  await desk.route('**/api/command',async route=>{
+    const response=await route.fetch();
+    assert.ok(response.ok());
+    await route.abort();
+  },{times:1});
+  await click(desk,/Save as a new draft/);
+  await desk.getByText(/Saving the plan was not confirmed/).first().waitFor();
+  assert.equal(state().revision,2);
+  await click(desk,/Load the current plan/);
+  assert.equal(await desk.locator('main textarea').first().inputValue(),'Compare revised changelog rules');
   await click(desk,/^Accept plan/i);
   await until(()=>state().phase==='accepted');
   assert.equal(state().generation,0);
   await click(desk,/^Dispatch 5/i);
   await until(()=>state().jobs.some(j=>j.status==='failed'));
   const failed=state().jobs.find(j=>j.status==='failed');
+  const restricted=engine.snapshot();
+  restricted.missions[0].budget.retries=0;
+  await phone.route('**/api/state',route=>route.fulfill({json:restricted}));
   await phone.goto(root+'/focus.html');
   await click(phone,/See what stopped/);
+  await phone.getByText('The retry limit is used up.').waitFor();
+  assert.equal(await button(phone,/Retry this job/).count(),0);
+  await phone.unroute('**/api/state');
+  await phone.reload();
+  await click(phone,/See what stopped/);
+  await button(phone,/Retry this job/).waitFor();
   await click(phone.locator('dialog[open]'),/^Message$/);
   const note=phone.getByPlaceholder('Write a note');
   await note.fill('Check the retry');
@@ -60,9 +101,21 @@ try{
   await move.click();
   const notes=async()=> (await engine.detail(state().id,failed.id)).messages.filter(x=>x.text==='Check the retry');
   assert.equal((await notes()).length,0);
+  const ids=[];
+  await phone.route('**/api/command',async route=>{
+    ids.push(route.request().postDataJSON().requestId);
+    const response=await route.fetch();
+    assert.ok(response.ok());
+    if(ids.length===1)await route.abort();
+    else await route.fulfill({response});
+  },{times:2});
+  await click(phone,/Save note/);
+  await phone.getByText(/Failed to fetch/).first().waitFor();
+  assert.equal((await notes()).length,1);
   await click(phone,/Save note/);
   await phone.waitForFunction(()=>document.querySelector('#tx')?.value==='');
   assert.deepEqual((await notes()).map(x=>x.attempt),[2]);
+  assert.equal(ids.length,2);assert.equal(ids[0],ids[1]);
   await until(()=>state().phase==='review');
   const m=state(),q=m.ask;
   const deep=root+'/focus.html?'+new URLSearchParams({mission:m.id,ask:q.id,rev:q.revision,digest:q.digest});
@@ -83,6 +136,19 @@ try{
   await phone.goto(deep);
   await phone.getByText(/replaced|out of date|outdated|changed|newer|previous|superseded/i).first().waitFor();
   assert.equal(await phone.getByRole('button',{name:/^Approve/}).count(),0);
+  // Two different requests can have the same revision number and content.
+  const history=engine.snapshot(),latest=history.decisions[0];
+  const previous={...latest,id:crypto.randomUUID(),verdict:'changes',note:'Original change request'};
+  history.decisions.push(previous);
+  const params=new URLSearchParams({mission:m.id,ask:previous.id,rev:previous.revision,digest:previous.digest});
+  for(const path of ['/focus.html','/']){
+    const page=await browser.newPage();
+    try{
+      await page.route('**/api/state',route=>route.fulfill({json:history}));
+      await page.goto(root+path+'?'+params);
+      await page.getByText(/Original change request/).first().waitFor({timeout:5000});
+    }finally{await page.close()}
+  }
   await propose('Keep invoice dates local',true);
   await click(desk,/Accept & dispatch fix/i);
   await until(()=>state().phase==='done');

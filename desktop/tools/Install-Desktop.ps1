@@ -30,7 +30,7 @@ if ($CheckOnly) {
   return
 }
 if ((Test-Path -LiteralPath $parent) -or (Test-Path -LiteralPath $linkPath)) {
-  throw 'Existing installation or shortcut found. Follow the update instructions in README.md.'
+  throw 'Existing installation or shortcut found. See README.md for updates or Recover a partial first desktop install.'
 }
 $acl = [Security.AccessControl.DirectorySecurity]::new()
 $acl.SetAccessRuleProtection($true,$false)

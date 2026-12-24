@@ -120,6 +120,31 @@ test('connected mode reconciles a lost launch without duplicate work, enforces o
   await server.step();assert.equal(mission().phase,'done');assert.equal(starts,2);
   lost=true;await assert.rejects(hub.command(req('refresh',f)));assert.equal((await hub.snapshot()).hosts[0].status,'stale');
 });
+test('reassignment blocks new work but permits refresh and cancellation on the bound host',async t=>{
+  const host={id:'east',status:'online',providers:[{id:'local',models:['fixture'],reasoning:['fixed']}]};
+  const profile={...harness(t).engine.snapshot().profiles[0],host:host.id};
+  const {engine}=harness(t,{host,profiles:[profile],adapter:{validate(){}}});
+  let owner='tester';
+  const h={id:host.id,async call({request,task}){
+    if(request)await engine.command(request,task);
+    return engine.snapshot();
+  }};
+  const hub=createHub({path:':memory:',owner,hosts:[h],readBoard:()=>({
+    tasks:[{id:'T1',title:'Test',state:'claimed',owner}],asks:[]
+  })});
+  t.after(()=>hub.close());
+  await hub.command(req('propose',{...draft('fix'),host:host.id,taskId:'T1'}));
+  const f={missionId:engine.snapshot().missions[0].id,revision:1};
+  await hub.command(req('accept',f));
+  await hub.command(req('dispatch',f));
+  owner='another';
+  await assert.rejects(hub.command(req('pause',f)),/owned/);
+  await assert.rejects(hub.command(req('cancel',{...f,missionId:'unknown'})),/configured/);
+  await hub.command(req('refresh',f));
+  await hub.command(req('cancel',f));
+  assert.equal(engine.snapshot().missions[0].phase,'stopping');
+});
+
 test('hub API guards origins, one-use sign-in, malformed inputs, traversal',async t=>{
   const {engine}=harness(t);const {server,secret}=application(engine);
   await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close());

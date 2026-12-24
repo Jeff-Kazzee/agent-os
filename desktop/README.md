@@ -123,13 +123,33 @@ If a rename is blocked, close the handle and verify status before retrying. An o
 
 If an update stops unexpectedly, check status. If the old version verifies, it can still run. A leftover core/updating file blocks another writer. Check its PID, confirm the writer has exited and preserve the lock as evidence outside core before retrying. Leave unfamiliar files alone. If verification fails, keep the entire directory and investigate. A failed first installation should be retried in a new directory. The manager never adopts an existing directory.
 
+### Recover a partial first desktop install
+
+If the Windows installer refuses to retry, close the app and verify no installer or manager is running. Inspect `$env:LOCALAPPDATA\Agent OS Desktop` and the Start menu entry. If `Workspace\core\active.json` exists, a shortcut exists, or you find unfamiliar files, preserve the installation and check status with its manager before doing anything else. For a confirmed failed first attempt with no active pointer or shortcut, rename the entire partial folder in Explorer to a unique archive name under the same private parent. Keep its permissions and contents. Correct the original error and rerun the installer at the default location. Never delete a profile or weaken its permissions to retry.
+
 To retire a trial, stop it and archive the installation directory. Its sample folder may contain notes, decisions and history. Existing Home profiles and the previous applications stay separate. No system service, registry entry, PATH edit or startup job is installed.
 
 ## Build and verify from reviewed source
 
+On Windows, run the following once in a fresh, non-elevated PowerShell 7 session before the checks below. Choose local NTFS storage under your user profile. The install tests inherit an owner-only ACL from this dedicated scratch folder. Leave the normal Windows Temp permissions alone. Use a path without dot-prefixed or restricted components for workspace fixtures.
+
+```powershell
+$trial = Join-Path $env:USERPROFILE ("desktop-tests-" + [guid]::NewGuid())
+$acl = [Security.AccessControl.DirectorySecurity]::new()
+$acl.SetAccessRuleProtection($true, $false)
+$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+  [Security.Principal.WindowsIdentity]::GetCurrent().User,
+  'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+[IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($trial), $acl)
+$env:TEMP = $env:TMP = $trial
+```
+
+After testing, close that PowerShell session and remove the scratch folder only if empty. Keep any unexpected files for inspection.
+
 ```sh
 node tools/build.mjs agent-os.mjs
 npm test
+node test/desktop.mjs
 node test/browser.mjs
 node test/installed.mjs
 ```

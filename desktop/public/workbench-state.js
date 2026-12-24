@@ -115,7 +115,7 @@ export function pickJob() {
 export const sameAsk = (a, b) => !!a && !!b && a.id === b.id && a.revision === b.revision && a.digest === b.digest;
 /** Compare the request a person opened with the live one. A verdict is offered only on an exact, open match. */
 export function askState(v) {
-  const m = M(v.m), cur = m?.ask || null, dec = (S.snap?.decisions || []).find(d => d.missionId === v.m && d.revision === v.ask.revision && d.digest === v.ask.digest) || null;
+  const m = M(v.m), cur = m?.ask || null, dec = (S.snap?.decisions || []).find(d => d.missionId === v.m && d.id === v.ask.id && d.revision === v.ask.revision && d.digest === v.ask.digest) || null;
   if (!m) return { st: 'gone', m, cur, dec };
   if (sameAsk(cur, v.ask)) return { st: cur.status === 'open' && !ALLOW.decide.includes(m.phase) ? 'closed' : cur.status, m, cur, dec };
   return { st: dec ? dec.verdict : 'superseded', m, cur, dec };

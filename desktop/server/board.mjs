@@ -112,7 +112,8 @@ function projectHome(row,now){
       && (t.owner===null||typeof t.owner==='string') && (t.note==null||typeof t.note==='string')
       && Number.isSafeInteger(t.updated_at));
     return {id:'T'+t.id,title:t.title,state:t.state,owner:t.owner,note:t.note||'',updatedAt:t.updated_at};
-  }).sort((a,b)=>b.updatedAt-a.updatedAt);
+  }).filter(t=>t.state!=='done'||t.updatedAt>row.now-3*86400000)
+    .sort((a,b)=>b.updatedAt-a.updatedAt);
   ids.clear();
   const asks=row.asks.map(a=>{
     unique(a.id);

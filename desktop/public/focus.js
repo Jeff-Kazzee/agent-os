@@ -83,6 +83,13 @@ const failed = (m, j) => j.status === 'failed' && !ENDED.has(m.phase);
 /* The agent has stopped to ask something, or a turn has to be stopped by hand. Both are answered in its own thread. */
 const asking = (m, j) => (j.status === 'waiting' && !ENDED.has(m.phase)) || (m.phase === 'stopping' && j.status === 'stopping' && !!j.blocker);
 const jobHost = (m, j) => j.profile?.host || m.host;
+function retryProblem(m, j) {
+  if (!failed(m, j) || !['running', 'failed'].includes(m.phase) || j.attempts.at(-1)?.status !== 'failed') return 'This attempt cannot be retried now.';
+  if (m.retries >= m.budget.retries) return 'The retry limit is used up.';
+  if (!(m.deadline > now())) return 'The time limit has passed.';
+  if (stale() || hostOf(jobHost(m, j))?.status !== 'online') return 'Reconnect before retrying.';
+  return '';
+}
 const lost = (m, j) => {
   if (j.status === 'stale') return true;
   if (j.lane === 'done' || ENDED.has(m.phase) || m.phase === 'draft' || m.phase === 'accepted') return false;
@@ -168,7 +175,7 @@ function pinState() {
   if (!S.pin.exact) return 'inexact';
   return m.ask && samePin(pinOf(m), S.pin) ? 'current' : 'replaced';
 }
-const verdictOn = pin => S.snap?.decisions.find(d => d.missionId === pin.mission && String(d.revision) === pin.rev && d.digest === pin.digest) || null;
+const verdictOn = pin => S.snap?.decisions.find(d => d.missionId === pin.mission && d.id === pin.ask && String(d.revision) === pin.rev && d.digest === pin.digest) || null;
 const pinUrl = x => `${location.pathname}?${new URLSearchParams({ mission: x.mission, ask: x.ask, rev: x.rev, digest: x.digest })}`;
 function readLocation() {
   const q = new URLSearchParams(location.search), get = k => q.get(k) || '';
@@ -514,11 +521,13 @@ const SHEETS = {
       kv([[lost(m, j) || stale() ? 'Last seen' : 'Now', j.status, j.progress && `. ${j.progress}`], j.blocker && ['Blocked by', j.blocker], deps.length > 0 && ['Waiting on', deps.join(', ')], j.next && ['Next', j.next], ['Role', j.role], ['Runs on', hostName(jobHost(m, j))], pf && ['Agent', [pf.provider, pf.model, pf.reasoning].filter(Boolean).join(', ')], pf && ['Access', pf.permission], ['Attempt', j.attempt], ['Usage', j.usage || 'Not reported'], ['Updated', when(j.updatedAt)]]),
       j.evidence.length > 0 && [cap('Evidence'), rows(j.evidence.map((x, i) => proofRow(x, ['job', m.id, j.id, i])))],
       j.attempts.length > 0 && [cap('Attempts'), kv([...j.attempts].sort((a, b) => b.number - a.number).map(x => [`${x.number}, ${x.status}`, x.summary || 'No summary', ` (${when(x.at)})`]))],
-      failure('retry'), h('div', { class: 'stk' }, failed(m, j) && btn('b y', 'sheet', { k: 'retry', m: m.id, j: j.id }, 'Retry this job'), btn('b o', 'sheet', { k: 'talk', m: m.id, j: j.id }, icon('msg', 20), 'Message'), link(j.threadUrl, 'b q', 'Open the full conversation'))];
+      failure('retry'), h('div', { class: 'stk' }, failed(m, j) && (retryProblem(m, j) ? p(retryProblem(m, j)) : btn('b y', 'sheet', { k: 'retry', m: m.id, j: j.id }, 'Retry this job')), btn('b o', 'sheet', { k: 'talk', m: m.id, j: j.id }, icon('msg', 20), 'Message'), link(j.threadUrl, 'b q', 'Open the full conversation'))];
   },
   retry(s) {
     const m = mission(s.m), j = jobOf(m, s.j); if (!j) return gone();
     if (!failed(m, j)) return [m.title, h2('This job has moved on.'), p(`${j.title} is now ${j.status}, on attempt ${j.attempt}.`), h('div', { class: 'stk' }, btn('b k', 'back', null, 'Back'))];
+    const problem = retryProblem(m, j);
+    if (problem) return [m.title, h2('Retry unavailable'), p(problem), btn('b q', 'back', null, 'Back')];
     return [m.title, h2(`Retry ${j.title}?`), p(`This starts attempt ${j.attempt + 1}. Attempt ${j.attempt} and its evidence are kept. Other jobs aren\u2019t restarted.`), kv([['Limit', many(m.budget.retries, 'retry', 'retries')], j.blocker && ['It stopped on', j.blocker]]), offline(), failure('retry'), h('div', { class: 'stk' }, sendBtn('b y', 'retry', { m: m.id, j: j.id, n: j.attempt }, `Start attempt ${j.attempt + 1}`, 'retry', stale()), off(btn('b q', 'back', null, 'Not now'), S.sending))];
   },
   talk(s) {
@@ -652,7 +661,7 @@ const ACT = {
   remind(v) { const t = new Date(now()), at = (d, hh, mm) => new Date(t.getFullYear(), t.getMonth(), t.getDate() + d, hh, mm).getTime(); remind({ hour: Math.round(now() + 36e5), evening: at(0, 18, 0), morning: at(1, 8, 30), none: null }[v]); },
   async retry(v) {
     const { m: mid, j: jid, n } = JSON.parse(v), m = mission(mid), j = jobOf(m, jid);
-    if (!j || !failed(m, j) || j.attempt !== n) return render();
+    if (!j || retryProblem(m, j) || j.attempt !== n) return render();
     if (await send('retry', 'retry', { missionId: mid, revision: m.revision, jobId: jid, attempt: n })) { S.sheet = S.sheet?.from || null; render(); toast('Retry accepted. The earlier attempt is kept.'); }
   },
   moveNote(v) {

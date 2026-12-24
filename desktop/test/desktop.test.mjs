@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
-import {tmpdir} from 'node:os';
+import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {workspaceBroker} from '../server/desktop.mjs';
 function fixture(t){
-  const root=fs.mkdtempSync(join(tmpdir(),'project-'));
+  const root=fs.mkdtempSync(join(fs.realpathSync.native(process.platform==='darwin'?homedir():tmpdir()),'project-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   fs.mkdirSync(join(root,'docs'));
   fs.writeFileSync(join(root,'docs','example.txt'),'<b>read only</b>');

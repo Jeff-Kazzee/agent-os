@@ -82,11 +82,19 @@ export function subscribe(fn) {
   update();
   return () => { listeners.delete(fn); schedule(); };
 }
+// An unconfirmed note may already be stored. Reuse its ID only for an exact replay.
+const pendingNotes = new Map();
 export async function command(type, fields = {}) {
   if (issue) { await update(); throw new Error('Connection changed. Review the latest state and try again.'); }
   ++seq;
   try {
-    const snapshot = await request('command', {type, fields, requestId:crypto.randomUUID()});
+    const note = type === 'message' ? JSON.stringify([fields.missionId, fields.jobId]) : null;
+    const payload = note && JSON.stringify(fields);
+    const previous = pendingNotes.get(note);
+    const requestId = previous?.payload === payload ? previous.requestId : crypto.randomUUID();
+    if (note) pendingNotes.set(note, {payload, requestId});
+    const snapshot = await request('command', {type, fields, requestId});
+    if (pendingNotes.get(note)?.requestId === requestId) pendingNotes.delete(note);
     ++seq; current = snapshot; issue = null; emit(); schedule();
     return current;
   } catch (error) {

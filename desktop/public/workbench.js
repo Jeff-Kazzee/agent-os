@@ -20,12 +20,18 @@ function size(k, v) {
 }
 
 /* ---- drawing ---- */
+const savingForm = () => ['propose', 'edit', 'profile'].includes(S.busy);
 function draw(focus) {
   const ae = document.activeElement, key = focus || ae?.dataset?.k, log = $('.log'), logKey = S.view.n === 'chat' ? jk(S.view.m, S.view.j) : '';
   const stick = !log || log._for !== logKey || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   render(root, [app()]);
   const lg = $('.log'); if (lg) { if (stick) lg.scrollTop = lg.scrollHeight; lg._for = logKey; }
   if (S.dlg && S.snap) { render(dlg, [dialog()]); if (!dlg.open) { dlg.showModal(); focus = S.dlg.n === 'palette' ? 'pq' : 'dt'; } } else if (dlg.open) dlg.close();
+  if (savingForm() && ['new', 'plan', 'profiles'].includes(S.view.n)) {
+    // Reapply on every render, including snapshots arriving during a save.
+    for (const control of document.querySelectorAll('main input, main textarea, main select, main button, #dlg input, #dlg select, #dlg textarea, #dlg button'))
+      control.disabled = true;
+  }
   const want = focus || (ae && ae !== document.body && !ae.isConnected ? key : ''), scope = dlg.open ? dlg : root;
   if (want) scope.querySelector(`[data-k="${CSS.escape(want)}"]`)?.focus({ preventScroll: !focus });
   theme();
@@ -118,7 +124,7 @@ async function run(type, fields, label, done) {
   if (S.error || !S.snap) { S.fault = { t: label, x: 'The workbench is disconnected.' }; draw(); return null; }
   S.busy = type; S.fault = null; draw();
   let snap = null;
-  try { snap = await command(type, fields); if (!snap) throw new Error('The server returned no state. Check the mission before trying again.'); } catch (e) { S.fault = { t: label, x: text(e) }; tell(`${label} did not go through. ${text(e)}`); snap = null; }
+  try { snap = await command(type, fields); if (!snap) throw new Error('The server returned no state. Check the mission before trying again.'); } catch (e) { S.fault = { t: label, x: text(e) }; tell(`${label} was not confirmed. Check the current state before retrying. ${text(e)}`); snap = null; }
   S.busy = '';
   if (snap) { take(snap, null); if (done) tell(done); }
   const ae = document.activeElement; draw(!ae || ae === document.body || ae.disabled ? f : undefined);
@@ -170,7 +176,7 @@ Object.assign(ACT, {
   compose(kind, task) { if (S.snap.home.sample && task) kind = task.id === 'T2' ? 'fix' : 'ensemble'; const c = S.comps.new; if (c && !task && c.kind !== kind) W.changeShape(c, kind); if (!c || c.kind !== kind || task) S.comps.new = { ...W.newMission(kind), ...(c && !task ? { goal: c.goal, criteria: c.criteria, taskId: c.taskId } : task ? { taskId: task.id, goal: task.title } : {}) }; if (S.view.n === 'new') return draw('goal'); to({ n: 'new' }, {}, 'goal'); },
   async propose(c) {
     const had = new Set(S.snap.missions.map(m => m.id)), s = await run('propose', { taskId: c.taskId || null, goal: c.goal.trim(), criteria: c.criteria.trim(), kind: c.kind, host: c.host }, 'The draft', 'Draft ready. Nothing has started.');
-    if (!s) return; const m = s.missions.find(x => !had.has(x.id)) || s.missions[0]; delete S.comps.new;
+    if (!s || S.comps.new !== c) return; const m = s.missions.find(x => !had.has(x.id)) || s.missions[0]; delete S.comps.new;
     if (m && S.view.n === 'new') { S.view = { n: 'plan', m: m.id }; S.mis = m.id; settle(); stamp(depth()); draw('h1'); }
   },
   plan(m) { to({ n: 'plan', m }, { mis: m }); settle(); },
@@ -191,8 +197,9 @@ Object.assign(ACT, {
   pick(id) { S.pe = ACT.editProfile(id); draw(id ? 'h1' : 'pname'); },
   profile(id) { S.pe = null; to({ n: 'profiles' }); ACT.pick(id); },
   async saveProfile(p) {
+    const editor = S.pe;
     const had = new Set(S.snap.profiles.map(x => x.id)), s = await run('profile', { profile: W.copyProfile(p) }, 'Saving the profile', 'Profile saved.'); if (!s) return null;
-    const saved = p.id ? s.profiles.find(x => x.id === p.id) : s.profiles.find(x => !had.has(x.id)); if (S.view.n === 'profiles' && saved) ACT.pick(saved.id);
+    const saved = p.id ? s.profiles.find(x => x.id === p.id) : s.profiles.find(x => !had.has(x.id)); if (S.view.n === 'profiles' && S.pe === editor && saved) ACT.pick(saved.id);
     return saved || null;
   },
   jobProfile(m, j) { const c = W.comp(M(m)); S.pe = { ...ACT.editProfile('', c.profiles[j]), job: j }; ACT.dlg({ n: 'profile', m, j }); },
@@ -207,7 +214,7 @@ Object.assign(ACT, {
 const up = (e, p) => { for (let n = e.target; n && n !== document; n = n.parentNode) if (n[p]) return n; return null; };
 document.addEventListener('click', e => {
   const b = up(e, '_on');
-  if (e.target === dlg) return ACT.dlg(null);
+  if (e.target === dlg && !savingForm()) return ACT.dlg(null);
   if (!b) { if (S.menu && !e.target.closest('.menu')) { S.menu = ''; draw(); } return; }
   if (!b.disabled) b._on(e);
 });
@@ -220,6 +227,7 @@ document.addEventListener('dblclick', e => {
 });
 document.addEventListener('keydown', e => {
   const t = e.target;
+  if (savingForm()) { if (e.key === 'Escape') e.preventDefault(); return; }
   if (!S.snap?.home.live && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return S.snap && ACT.palette(); }
   if (dlg.open) { if (t.id === 'pq' && e.key === 'Enter') { e.preventDefault(); $('[data-a=hit]', dlg)?.click(); } return; }
   if (e.isComposing || !S.snap) return;

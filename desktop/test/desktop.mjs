@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 import * as fs from 'node:fs';
-import {tmpdir} from 'node:os';
+import {homedir,tmpdir} from 'node:os';
 import {join,basename} from 'node:path';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import {application} from '../server/app.mjs';
 import {liveViewer} from '../server/board.mjs';
 import {workspaceBroker} from '../server/desktop.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE||'playwright-core');
-const root=fs.mkdtempSync(join(tmpdir(),'demo-'));
+const root=fs.mkdtempSync(join(fs.realpathSync.native(process.platform==='darwin'?homedir():tmpdir()),'demo-'));
 const home=liveViewer(async path=>path==='/'?'const TOKEN = "'+'b'.repeat(32)+'";':JSON.stringify({now:Date.now(),tasks:[],asks:[]}));
 const calls=[],errors=[];
 let connections=0,stream;
@@ -52,7 +52,17 @@ try{
   await restored;
   await click('Choose folder');
   assert.equal(connections,4);
+  // The broker changed directory, but the window did not get its reply.
+  await page.route('**/api/workspace',async route=>{
+    assert.equal(route.request().postDataJSON().action,'enter');
+    const reply=await route.fetch();
+    assert.equal(reply.status(),200);
+    await route.abort();
+  },{times:1});
   await click('Notes folder');
+  await page.getByText(/Folder state unconfirmed/).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Explorer',exact:true}).count(),0);
+  await click(basename(root));
   await page.getByRole('searchbox').fill('read');
   assert.equal(await page.getByText('Other.txt').count(),0);
   await click('Read me.txt file');

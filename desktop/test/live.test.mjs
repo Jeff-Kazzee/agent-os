@@ -23,6 +23,15 @@ test('live Home coalesces reads and returns a narrow projection without a comman
   await hub.snapshot();
   assert.deepEqual(calls,['/','/api/state']);
 });
+test('live board limits only done tasks to the most recent three days',async()=>{
+  const data=fixture(), cutoff=data.now-3*86400000;
+  data.tasks.push(...[cutoff-1,cutoff,cutoff+1].map((updated_at,i)=>({
+    id:10+i,title:'Complete',owner:null,state:'done',updated_at
+  })));
+  const hub=liveViewer(async path=>path==='/'?doc:JSON.stringify(data));
+  assert.deepEqual((await hub.snapshot()).home.tasks.map(t=>t.id),['T12','T7']);
+  hub.close();
+});
 test('restart refreshes session once, hides stale requests on outage and recovers',async()=>{
   let time=clock(),boots=0,fail=false;
   const hub=liveViewer(async(path,key)=>{

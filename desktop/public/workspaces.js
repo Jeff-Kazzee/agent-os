@@ -22,9 +22,13 @@ const invoke=(action,fields={})=>async()=>{
     if(result.cancelled)model.notice='No folder selected.';
     if(result.opened)model.notice=action==='editor'?'Sent to Notepad.':'Sent to Explorer.';
   }catch{
+    // The broker may have navigated even if its reply never arrived.
+    if(['enter','up','list','pick','forget'].includes(action)){
+      model.folder=null;model.preview=null;model.filter='';
+    }
     model.error=action==='pick'?'Choose a local project folder without links or dot-prefixed parents. Up to 16 folders and 5,000 entries per directory.':
       action==='preview'?'Preview unavailable. Choose a regular UTF-8 text file up to 256 KiB. Links, binary files and protected items are excluded.':
-      'This item is unavailable. Refresh or choose the folder again.';
+      !model.folder?'Folder state unconfirmed. Select a workspace to reload it.':'This item is unavailable. Refresh or choose the folder again.';
   }finally{
     model.pending='';ACT.draw();
   }
