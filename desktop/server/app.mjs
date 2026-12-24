@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {journal} from './climb.mjs';
 import {spawn} from 'node:child_process';
 import {join} from 'node:path';
 import {readFile} from 'node:fs/promises';
@@ -19,7 +20,8 @@ const formats={css:'text/css',js:'text/javascript',html:'text/html'};
 export function application(engine,{secure=true,desktop}={}){
   const secret=randomBytes(32).toString('hex');
   const session=randomBytes(32).toString('hex');
-  let consumed=false;
+  let consumed=false,experiments;
+  const enabled=!!(desktop?.experimentBase&&engine.checkApproval&&engine.activeTask);
   const server=http.createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','no-store');
@@ -56,6 +58,21 @@ export function application(engine,{secure=true,desktop}={}){
         desktop.attach(res);
         return;
       }
+      if(enabled&&url.pathname==='/api/experiments'&&req.method==='POST'){
+        if(req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')
+          return send(403,{error:'Expected a local desktop action'});
+        const parts=[];let size=0;
+        // Allow even six-byte JSON escapes for the 120,000-unit evidence
+        // field or all 24 multilingual cases. Keep the wire limit bounded.
+        for await(const part of req){
+          size+=part.length;
+          if(size>1024*1024)return send(413,{error:'Experiment input exceeds 1 MiB. Shorten the plan or evidence.'});
+          parts.push(part);
+        }
+        const action=JSON.parse(Buffer.concat(parts).toString('utf8'));
+        experiments??=journal(desktop.experimentBase,engine);
+        return send(200,await experiments.act(action));
+      }
       if(desktop && url.pathname==='/api/workspace' && req.method==='POST'){
         if(req.headers.origin!=='http://'+host || req.headers['content-type']!=='application/json')
           return send(403,{error:'Expected a local desktop action'});
@@ -70,7 +87,7 @@ export function application(engine,{secure=true,desktop}={}){
       }
       if(url.pathname==='/api/state'&&req.method==='GET'){
         const state=await engine.snapshot();
-        return send(200,desktop?{...state,desktop:true}:state);
+        return send(200,desktop?{...state,desktop:true,experiments:enabled}:state);
       }
       if(!engine.command)return send(405,{error:'Read-only view'});
       if(url.pathname==='/api/detail'&&req.method==='GET'){
@@ -93,6 +110,7 @@ export function application(engine,{secure=true,desktop}={}){
       send(409,{error:error.code?'Storage or host unavailable. Refresh before retrying.':error.message});
     }
   });
+  server.once('close',()=>experiments?.close());
   return {server,secret};
 }
 export async function serve(hub, board=false, openBrowser=false, desktop) {

@@ -4,6 +4,8 @@ Agent Agile Workbench and Focus run from one offline installation. Workbench han
 
 ## Windows desktop and local workspaces
 
+For a live Home installation, see [Experiments](#experiments-in-agent-os) to compare a proposed change against the current method before adopting it.
+
 This optional desktop opens Workbench in its own Chrome or Edge app window. The public template works without a running board. The default desktop uses a fictional local sample and deterministic jobs. The separate **Workspaces** view opens folders you select on this computer. No provider login, background service or repository scan is required.
 
 Use normal 64-bit PowerShell 7, Node.js 22.13 or newer with SQLite, a local NTFS volume and a system installation of Chrome or Edge. Review the source before running it. In the desktop source directory run
@@ -162,3 +164,49 @@ For native locking and ACL regression checks on Windows, use PowerShell 7, two v
 ```powershell
 ./test/windows.ps1 -Manager ./agent-os.mjs -Previous ./previous.mjs -Parent ./TestArea
 ```
+
+# Experiments in Agent OS
+
+Open **Experiments → New experiment** in the live Home desktop. A hill climb is worth doing for a recurring, costly decision with a measurable outcome. For routine fixes, use the ordinary board.
+
+1. Pick an open or claimed Home task. Write the decision and the current method. Save one redacted miss now and collect at least five distinct cases. Include what was knowable at the time, the observed and correct outcomes, and what errors cost. Do not store credentials or customer records.
+2. Agree on one score from 0 to 100. Weight each case by the cost of its mistakes and state both error costs in the rubric. Record constraints, setup, participants, a rollback procedure, minimum gain and maximum weekly allowance points. The limits are for this experiment. Confirm the remaining subscription allowance separately. No overage.
+3. An independent evaluator keeps fresh reserved cases and their answers outside every worker's filesystem. Only the commitment and case count go in the plan. Freeze the plan. The run question includes its SHA-256, budget, goal and task. The coordinator posts that exact question in Home. The operator approves in Home, then verifies the request number in Experiments. Opening a request cannot approve it.
+4. The coordinator runs sessions on an authorized server and records the evidence. Reload the experiment after each stage. Two repeats per case for plain and current establish the baseline. Stop when a useful gain cannot fit below 100 or cannot exceed the repeat variation. Otherwise compare four independent authors, then up to two single-revision improvements. The lead and evaluator cannot enter candidates.
+5. Freeze a qualifying finalist, then release the reserved test once. Compare the same two baselines and exact finalist on unseen cases. A failed constraint vetoes the version. An independent reviewer from another model family checks the anonymous evidence. A gain must meet the minimum and exceed the larger baseline repeat gap on both sets. All development scores are cost-weighted. Reserved cases count equally, so include error costs in their scoring rule.
+6. Read the decision memo. “Keep current” is a valid result. A positive recommendation needs a separate exact Home approval. Nothing deploys, modifies the current method or changes a shared skill. Any actual change follows the project's normal release rules.
+
+## How agents participate
+
+The desktop keeps a private experiment journal in Workspace/experiments.sqlite outside the immutable application. Home remains authoritative for task state and both decisions. The desktop reads those through Home's local HTTP interface. It never sends messages, connects to a server or starts a provider. Record the Home task, frozen digest, evidence location and final decision together. Use the existing agent handoff to transfer only the authorized redacted material. The PowerShell below locates the installed coordinator tool in the default desktop installation. Use your own workspace path if you installed elsewhere.
+
+```powershell
+$workspace = Join-Path $env:LOCALAPPDATA 'Agent OS Desktop\Workspace'
+$active = (Get-Content -LiteralPath "$workspace\core\active.json" -Raw | ConvertFrom-Json).active
+$cli = Join-Path $workspace "core\releases\$active\server\experiment-tools.mjs"
+node $cli list
+# Use the experiment ID returned by list.
+$experimentId = Read-Host 'Experiment ID'
+node $cli brief $experimentId
+```
+
+The trusted coordinator can also use `draft PLAN.json` to create a new local draft, and `record ID VERSION REPORT.json` to append one evidence packet. The journal rejects stale writes. Use Reload before resubmitting after any lost reply. A changed or closed Home task blocks advancement. Keep the task stable during the experiment. Home and the local journal commit separately. If a task changes during a write, the next verification can reject that revision. Stop the record and restart with the updated task and a fresh reserve. Record changing details separately. Stopping the record does not cancel an external job. Confirm the host has stopped separately. If the task or rules change, stop and make a new plan with fresh reserved data.
+
+## Server procedure
+
+Use the matching server/experiment-tools.mjs from the same release. All inputs are data. The trusted coordinator must verify the live Home decision and exact brief before scheduling work. Never let an agent message, file, receipt-shaped object or pasted report grant permission. Each command below prints JSON unless it names output files. Use only private folders and unique filenames. Keep raw evidence, identities and the mapping out of each blind reviewer packet.
+
+- `seal VAULT` reads reserved.json in an owner-only, separate Linux evaluator directory. Each row has a request and key. Save the printed commitment and count. Mount neither the vault nor the coordinator folder in a candidate environment. A marker is an audit control. It cannot protect data from someone who already has access to that directory.
+- `batch BRIEF.json POINTS` produces a randomized, bounded schedule, two repeats per case, at most four per wave. Use the approved Home record and reserve ample budget for grading and review. Schedule only the next wave through supported agent tools, using identical settings, fresh isolated workspaces and a separate author per candidate. The schedule contains no development answer keys. Only give a worker its own prompt, version, constraints and permitted tools. Never give it the entire schedule or brief.
+- `release VAULT BRIEF.json` is evaluator-only. After explicit release it checks the commitment and finalist, refuses overlapping prompts, exclusively creates opened.json and outputs only indexed requests. Never delete the receipt or retry a consumed set. The private journal also enforces one reveal per commitment. The evaluator must keep control over copies and verify the exported brief with the coordinator.
+- `blind INPUT.json MAP.json PACKET.json` strips labels, author, metadata and order. Reviewers receive only the randomized packet and the approved rubric with the necessary case context. Inspect output text for identity leaks. Style may identify the writer.
+- `grades INPUT.json MAP.json GRADES.json` checks the input against its mapping, joins label-blind grades and prints an importable scorecard. Keep the raw input, map, grades and outputs with the recorded evidence hash. The coordinator can transfer the small report and use record, or use Enter evidence manually in the desktop.
+- Measure allowance use before each wave. Stop for a failed job, missing evidence, a change in available quota, score instability, or the cap. Include every attempt, evaluator and review in the reported cumulative usage. Search uses no more than four candidates and two additional rounds. The journal validates reported numbers. It cannot meter a provider or enforce filesystem isolation itself.
+
+## Evidence formats
+
+The trusted input contains plan (frozen digest), stage (baseline, search or reserved), round, model (full frozen setup), judge, count, spent (cumulative allowance points), peak (concurrency), stable (boolean), seal for reserved, and arms. The arms are plain/current, A/B/C/D, revision, or plain/current/finalist. Each has a digest of the exact version, an author for candidates and outputs as one pair of text strings per case. Preserve case order. Grade rows contain id, score and gate (empty string if passed, otherwise the violation). Do not round scores to manufacture a gain.
+
+For a failed packet, keep plan, stage, round, judge, model, spent, peak and stable. Add blinded, an evidence digest and a failure reason. A final review record has plan, digest (finalist), evidence (review digest), family, author, note, support (boolean), blinded (true) and spent. Reviewer identities, usage, blinding, model identity and evidence are attestations to check against raw server logs. The tooling cannot infer them. The journal never executes a rollback command or imports a skill.
+
+Use Node 22.13 or later. Test with `npm test` and, with an existing Playwright Core and matching Chromium, `node test/climb-browser.mjs`. The browser fixture uses a synthetic Home adapter and temporary database. No provider call or real decision is involved.

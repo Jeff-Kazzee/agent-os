@@ -80,7 +80,10 @@ function exact(dir,names){
 }
 // Releases before desktop workspaces have a fixed 21-entry manifest.
 function installedFiles(dir){
-  return own(join(dir,'server','desktop.mjs'))?FILES:FILES.filter(n=>!['server/desktop.mjs','public/workspaces.js'].includes(n));
+  const desktop=own(join(dir,'server','desktop.mjs'));
+  const experiments=own(join(dir,'server','climb.mjs'));
+  return FILES.filter(n=>(desktop||!['server/desktop.mjs','public/workspaces.js'].includes(n))
+    &&(experiments||!['server/climb.mjs','server/experiment-tools.mjs','public/climb.js'].includes(n)));
 }
 function verify(root,key){
   check(id(key),'Invalid release key');
@@ -251,6 +254,7 @@ async function run(){
     check(typeof reader.liveViewer==='function','This release does not support live Home.');
     source='Local Home';
     hub=reader.liveViewer();
+    if(desktop&&own(join(dir,'server','climb.mjs')))windowMode.experimentBase=base;
   }else if(board){
     source=resolve(profile);
     check(!source.startsWith('//')&&!source.startsWith('\\\\'),'Use a local snapshot');
@@ -276,7 +280,7 @@ async function run(){
 }
 
 export const FILES=[
-  'package.json','glossary.json',
+  'package.json','glossary.json','server/climb.mjs','server/experiment-tools.mjs','public/climb.js',
   'public/api.js','public/focus.css','public/focus.html','public/focus.js','public/index.html',
   'public/workbench-dom.js','public/workbench-state.js','public/workbench-views.js','public/workbench.css','public/workbench.js','public/workspaces.js',
   'server/app.mjs','server/board.mjs','server/desktop.mjs','server/engine.mjs','server/host.mjs','server/hub.mjs','server/pilot.mjs',

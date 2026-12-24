@@ -159,6 +159,26 @@ export function liveViewer(read=readLocal,clock=Date.now){
       if(!connected)result.home.asks=[];
       return result;
     },
+    // Read only the exact task and decision required by a local experiment.
+    // No thread content or Home session leaves this process.
+    async activeTask(id){
+      if(!session)await bootstrap();
+      const state=projectHome(JSON.parse(await read('/api/state',session)),clock());
+      return state.tasks.find(t=>t.id===id);
+    },
+    async checkApproval(id,body,after){
+      if(!session)await bootstrap();
+      const state=JSON.parse(await read('/api/state',session));
+      projectHome(state,clock());
+      if(!Number.isSafeInteger(id)||id<=0||!state.human)throw Error('Home decision unavailable.');
+      const thread=JSON.parse(await read('/api/thread/'+id,session));
+      const ask=thread.find(m=>m.id===id&&m.kind==='ask'&&m.thread==null);
+      if(!ask||ask.author===state.human||ask.body!==body||ask.state!=='approved'||
+        ask.decided_by!==state.human||!Number.isSafeInteger(ask.ts)||ask.ts<after||
+        !Number.isSafeInteger(ask.decided_at)||ask.decided_at<ask.ts||ask.decided_at>clock()+30000)
+        throw Error('Home has no matching approved request for this exact revision.');
+      return {id,body,at:ask.decided_at};
+    },
     close(){session=null;last=null}
   };
 }

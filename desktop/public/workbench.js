@@ -56,6 +56,7 @@ function to(view, patch = {}, focus = 'h1') {
   draw(focus);
 }
 function settle() {
+  if (S.snap.experiments && S.view.n==='experiments') return;
   if (S.snap.desktop && S.view.n==='workspaces') return;
   if (S.snap.home.live && !['home','glossary'].includes(S.view.n)) S.view = {n:'home'};
   if (S.view.n === 'chat' && !J(S.view.m, S.view.j) || S.view.n === 'plan' && !M(S.view.m)) return;
@@ -64,6 +65,7 @@ function settle() {
 }
 function fromUrl() {
   const p = new URLSearchParams(location.hash.slice(1) || location.search), m = p.get('mission') || '', v = p.get('view'), j = p.get('job');
+  if (S.snap.experiments && v==='experiments') return {view:{n:v}};
   if (S.snap.desktop && v==='workspaces') return {view:{n:v}};
   if (p.get('ask')) {
     const ref = { id: p.get('ask'), revision: Number(p.get('rev')), digest: p.get('digest') || '' }, cur = M(m)?.ask;
