@@ -27,9 +27,10 @@ const grid=(...nodes)=>h('div.hcgrid',null,...nodes);
 const muted=t=>h('p.mut',null,t);
 const code=t=>h('pre.hctext',null,t);
 const short=x=>x.slice(0,12);
+const showScore=n=>Number(n.toFixed(6));
 const step=(r)=>r.phase==='search'&&r.round?'Improvement '+r.round:stages[r.phase];
 function reset(r){
-  Object.assign(state,{current:r,edit:0,error:'',info:'',ask:'',packet:'',stop:'',dirty:false,confirm:''});
+  Object.assign(state,{current:r,edit:0,error:'',info:'',ask:'',packet:'',stop:'',dirty:false,confirm:'',recovered:''});
 }
 async function send(action,fields={}){
   if(state.busy)return;
@@ -44,7 +45,10 @@ async function send(action,fields={}){
     if(action==='list'){state.items=out;reset(null)}
     else{
       const index=state.edit;
+      const saved=action==='read'&&r?.id===out.id?state.packet:'';
       reset(out);
+      // Never bind an unconfirmed submission to a new stage or replay it.
+      if(saved)state.recovered=saved;
       if(action==='save'){state.edit=index;state.info='Draft saved in your private profile.'}
     }
   }catch{state.error='Result unconfirmed. Reload the record before trying again.'}
@@ -88,7 +92,7 @@ function draft(p,offline){
 function history(r){
   return r.history.map((entry,i)=>section(entry.phase==='reserved'?'Reserved result':entry.phase==='baseline'?'Baseline screen':entry.round?'Improvement '+entry.round:'Independent candidates',
     entry.failure?muted(entry.failure):[h('table.hctable',null,h('thead',null,h('tr',null,['Version','Score','Repeat gap','Constraints'].map(k=>h('th',null,k)))),
-      h('tbody',null,Object.entries(entry.arms).map(([k,a])=>h('tr',null,h('td',null,k+' · '+short(a.digest)),h('td',null,a.score),h('td',null,a.noise),h('td',null,a.gate||'Passed'))))),
+      h('tbody',null,Object.entries(entry.arms).map(([k,a])=>h('tr',null,h('td',null,k+' · '+short(a.digest)),h('td',{title:String(a.score)},showScore(a.score)),h('td',{title:String(a.noise)},showScore(a.noise)),h('td',null,a.gate||'Passed'))))),
       details('cases'+i,'Case scores and evidence',Object.entries(entry.arms).map(([k,a])=>code(k+'  '+a.digest+'\n'+a.scores.map((pair,j)=>(j+1)+'.  '+pair.join(' / ')).join('\n'))),code(entry.evidence))],
     muted(entry.spent+' allowance points used so far · peak '+entry.peak+' concurrent sessions')));
 }
@@ -104,7 +108,7 @@ function next(r,offline){
         field(state,'ask','Home request number',{inputmode:'numeric',placeholder:ask?.id||'Number only'}),
         btn('Verify in Home','verify',()=>send('verify',{ask:state.ask.trim()}),'k',locked||!state.ask.trim())));
   }
-  if(phase==='selection')return section('Leading revision · '+r.best.score+' points',
+  if(phase==='selection')return section('Leading revision · '+showScore(r.best.score)+' points',
     code(r.best.digest),muted(r.qualifies?'This revision cleared both baselines and the repeat gap.':'The improvement is too small. Refine or stop.'),
     row(btn('Freeze finalist','select',()=>send('select',{digest:r.best.digest}),'k',locked||!r.qualifies),
       r.round<2&&btn('Start improvement '+(r.round+1),'improve',()=>send('improve'),'',locked)));
@@ -132,9 +136,19 @@ function record(r){
   const p=r.plan,offline=S.error||!S.snap.home.connected;
   const steps=['Plan','Approve','Screen','Compare','Reserve','Review','Decide'];
   const current={draft:0,approval:1,baseline:2,search:3,selection:3,sealed:4,reserved:4,review:5,decision:6,approved:6,keep:6}[r.phase];
-  return [row(btn('All experiments','list',()=>{if(state.dirty||state.packet||state.stop){state.confirm='leave';redraw()}else send('list')},'q'),
-      h('span.grow.mut',null,p.task||'New record'),r.id&&btn('Reload','reload',()=>send('read'),'',state.dirty||!!state.packet)),
-    state.confirm==='leave'&&row('Discard unsaved input?',btn('Discard','discard',()=>send('list')),btn('Stay','stay',()=>{state.confirm='';redraw()})),
+  const navigate=action=>()=>{
+    if(state.dirty||state.packet||state.ask||state.stop||state.recovered){
+      state.confirm=action;redraw();
+    }else send(action);
+  };
+  const reload=state.confirm==='read';
+  return [row(btn('All experiments','list',navigate('list'),'q'),
+      h('span.grow.mut',null,p.task||'New record'),r.id&&btn('Reload','reload',navigate('read'))),
+    state.confirm&&row(reload&&state.packet?'Reload and keep a read-only copy of this packet? Other unsaved input will be discarded.':'Discard unsaved input?',
+      btn(reload?'Confirm reload':'Discard','discard',()=>send(state.confirm)),btn('Stay','stay',()=>{state.confirm='';redraw()})),
+    state.recovered&&section('Previous submission',muted('Compare with recorded results before retrying. No evidence was resubmitted.'),
+      h('textarea',{readonly:true,rows:5,value:state.recovered,'aria-label':'Previous evidence packet'}),
+      btn('Dismiss copy','dismiss',()=>{state.recovered='';redraw()})),
     h('h1',{k:'h1',tabindex:'-1'},r.phase==='draft'?'Plan a hill climb':p.goal),
     h('ol.hcflow',null,steps.map((s,i)=>h('li',{class:i===current?'now':'','aria-current':i===current?'step':null},(i+1)+'  '+s))),
     r.phase==='draft'?draft(p,offline):[
@@ -142,7 +156,7 @@ function record(r){
       offline&&muted('Home unavailable. Only your saved record is shown.'),next(r,offline),
       history(r),section('Decision memo',code(r.memo)),
       details('frozen','Frozen plan and handoff',code(r.freeze),code(JSON.stringify(p,null,2))),
-      !['approved','keep'].includes(r.phase)&&section('End without adoption',row(field(state,'stop','Reason to stop'),btn('Stop and keep current','stop',()=>send('stop',{reason:state.stop}),'',!state.stop.trim())),
+      !['approved','keep'].includes(r.phase)&&section('End without adoption',row(field(state,'stop','Reason to stop'),btn('Stop and keep current','stop-action',()=>send('stop',{reason:state.stop}),'',!state.stop.trim())),
         muted('Closes this record only. Confirm any running server work has stopped separately.'))]];
 }
 export function experiments(){

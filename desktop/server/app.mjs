@@ -62,7 +62,13 @@ export function application(engine,{secure=true,desktop}={}){
         if(req.headers.origin!=='http://'+host||req.headers['content-type']!=='application/json')
           return send(403,{error:'Expected a local desktop action'});
         const parts=[];let size=0;
-        for await(const part of req){size+=part.length;if(size>131072)return send(413,{error:'Experiment input too large'});parts.push(part)}
+        // Allow even six-byte JSON escapes for the 120,000-unit evidence
+        // field or all 24 multilingual cases. Keep the wire limit bounded.
+        for await(const part of req){
+          size+=part.length;
+          if(size>1024*1024)return send(413,{error:'Experiment input exceeds 1 MiB. Shorten the plan or evidence.'});
+          parts.push(part);
+        }
         const action=JSON.parse(Buffer.concat(parts).toString('utf8'));
         experiments??=journal(desktop.experimentBase,engine);
         return send(200,await experiments.act(action));

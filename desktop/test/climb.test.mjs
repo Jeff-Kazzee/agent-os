@@ -15,12 +15,16 @@ const base=(a=70,b=75)=>({plain:shot('plain',a),current:shot('current',b)});
 const four=()=>({A:shot('A',80),B:shot('B',92),C:shot('C',99,'C','broken contract'),D:shot('D',71)});
 const hold=(v=84)=>({plain:shot('plain',70,'','',1),current:shot('current',75,'','',1),finalist:shot('B',v,'','',1)});
 function setup(t){
- const root=mkdtempSync(join(tmpdir(),'hc-'));t.after(()=>rmSync(root,{force:true,recursive:true}));
+ const root=mkdtempSync(join(tmpdir(),'hc-'));
  const data={now:Date.now(),human:'user',tasks:[{id:1,title:'Example',owner:null,state:'open',updated_at:1}],asks:[]};
  let decision;
  const home=liveViewer(async(path)=>path==='/'?'const TOKEN = "'+'a'.repeat(32)+'";':JSON.stringify(path==='/api/state'?{...data,now:Date.now()}:[decision]));
  let db=journal(root,home),r;
- t.after(()=>{db.close();home.close()});
+ t.after(()=>{
+   // Windows cannot remove a database that SQLite still has open.
+   db.close();home.close();
+   rmSync(root,{force:true,recursive:true});
+ });
  const act=async(action,fields={})=>r=await db.act({id:r?.id,version:r?.version,action,...fields});
  const verify=async(extra={})=>{
    decision={id:12,kind:'ask',author:'lead',body:r.question,state:'approved',decided_by:'user',ts:r.updated,decided_at:r.updated,...extra};
@@ -96,7 +100,11 @@ test('independent review and separate approval exact to the evidence',async t=>{
  assert.match(w.get().memo,/Nothing deployed/);
  await assert.rejects(w.act('stop',{reason:'closed'}));
 });
-test('vault release is separate, one-use, and outputs omit keys',async t=>{
+test('Windows refuses evaluator vaults',{skip:process.platform!=='win32'},t=>{
+ const w=setup(t);
+ assert.throws(()=>seal(w.root),/owner-only evaluator folder/);
+});
+test('vault release is separate, one-use, and outputs omit keys',{skip:process.platform==='win32'},async t=>{
  const w=setup(t);
  writeFileSync(join(w.root,'reserved.json'),JSON.stringify([{request:'unknown',key:'private-key'}]));
  const sealInfo=seal(w.root);await w.finalist({...plan,...sealInfo});
@@ -142,4 +150,33 @@ test('no meaningful gain after two rounds ends in keep current',async t=>{
    await w.act('improve');await w.score({revision:shot(key,95)});
  }
  assert.equal(w.get().phase,'keep');
+});
+
+test('near-threshold gains never round into a pass on either set',async t=>{
+ const w=setup(t);
+ await w.start();await w.score(base());
+ const candidates=four();
+ candidates.A=shot('A',79.99995);
+ candidates.B=shot('B',79.99996);
+ const result=await w.score(candidates);
+ assert.equal(result.best.digest,hash('B'));
+ assert.equal(result.qualifies,false);
+ await assert.rejects(w.act('select',{digest:hash('B')}));
+ const y=setup(t);await y.finalist();await y.open();
+ assert.equal((await y.score(hold(79.99996))).phase,'keep');
+});
+test('uneven error costs change the winner and the repeat gap',async t=>{
+ const w=setup(t);await w.start();
+ const baseline=base();
+ baseline.plain.scores[4]=[64,76];
+ const screen=await w.score(baseline);
+ assert.equal(screen.history[0].noise,4);
+ const candidates=four();
+ candidates.A=shot('A',92);
+ candidates.A.scores[4]=[50,50]; // 83.6 unweighted, 78 weighted
+ candidates.B=shot('B',82);
+ const result=await w.score(candidates);
+ assert.equal(result.history[1].arms.A.score,78);
+ assert.equal(result.best.digest,hash('B'));
+ assert.equal(result.qualifies,true);
 });

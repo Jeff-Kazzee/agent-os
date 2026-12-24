@@ -45,18 +45,19 @@ export function question(r){
   if(r.phase==='decision')return 'Approve adoption of '+r.best.digest+' for '+p.task+' under plan '+r.freeze+' and evidence '+r.result+'? Deployment remains separate.';
   return '';
 }
-const mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
-const round=n=>Number(n.toFixed(4));
+const mean=([a,b])=>(a+b)/2;
 function summarize(arm,weights) {
   check(arm.scores?.length===weights.length&&Array.isArray(arm.scores)&&arm.scores.every(pair=>
     Array.isArray(pair)&&pair.length===2&&pair.every(x=>number(x,0,100))),'Every case needs two scores from 0 to 100.');
   check(digest(arm.digest)&&typeof arm.gate==='string','Supply a version hash and hard-gate result.');
-  const weighted=fn=>round(mean(arm.scores.map((pair,i)=>fn(pair)*weights[i]))/mean(weights));
+  // Do not quantize either the ranking or the qualification thresholds.
+  const total=weights.reduce((sum,w)=>sum+w,0);
+  const weighted=fn=>arm.scores.reduce((sum,pair,i)=>sum+fn(pair)*weights[i],0)/total;
   return {digest:arm.digest,gate:str(arm.gate,'gate',false),scores:arm.scores,
     score:weighted(mean),noise:weighted(([a,b])=>Math.abs(a-b))};
 }
 function close(r,reason){r.phase='keep';r.reason=reason}
-const eligible=(score,base,gain,noise)=>round(score-base)>=gain&&round(score-base)>noise;
+const eligible=(score,base,gain,noise)=>score>=base+gain&&score>base+noise;
 function evaluate(r,x){
   const p=r.plan,phase=r.phase,final=phase==='reserved',baseline=phase==='baseline';
   check(x.plan===r.freeze&&x.stage===phase&&x.round===r.round,'Wrong plan or stage. Reload before continuing.');

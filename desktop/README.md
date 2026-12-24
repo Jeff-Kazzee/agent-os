@@ -190,7 +190,7 @@ $experimentId = Read-Host 'Experiment ID'
 node $cli brief $experimentId
 ```
 
-The trusted coordinator can also use `draft PLAN.json` to create a new local draft, and `record ID VERSION REPORT.json` to append one evidence packet. The journal rejects stale writes. Use Reload before resubmitting after any lost reply. A changed or closed Home task blocks advancement. Keep the task stable during the experiment. Record changing details separately. Stopping the record does not cancel an external job. Confirm the host has stopped separately. If the task or rules change, stop and make a new plan with fresh reserved data.
+The trusted coordinator can also use `draft PLAN.json` to create a new local draft, and `record ID VERSION REPORT.json` to append one evidence packet. The journal rejects stale writes. Use Reload before resubmitting after any lost reply. A changed or closed Home task blocks advancement. Keep the task stable during the experiment. Home and the local journal commit separately. If a task changes during a write, the next verification can reject that revision. Stop the record and restart with the updated task and a fresh reserve. Record changing details separately. Stopping the record does not cancel an external job. Confirm the host has stopped separately. If the task or rules change, stop and make a new plan with fresh reserved data.
 
 ## Server procedure
 

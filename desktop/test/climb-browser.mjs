@@ -24,13 +24,21 @@ const click=k=>el(k).click();
 const fill=async fields=>{for(const [k,v] of Object.entries(fields))await el(k).fill(String(v))};
 const seen=async s=>page.getByText(s,{exact:false}).first().waitFor({state:'visible'});
 const db=journal(base,home);
-const read=async()=>db.act({action:'read',id:(await db.act({action:'list'}))[0].id});
+const read=async()=>db.act({action:'read',id:(await db.act({action:'list'})).find(x=>x.goal!=='Large case').id});
 try{
  const unauth=await fetch(origin+'/api/experiments',{method:'POST',headers:{'x-agile':'1','content-type':'application/json'},body:'{"action":"list"}'});
  assert.equal(unauth.status,401);
  await page.goto(origin+'/?view=home#session='+secret);
  await page.locator('[data-a=nav-experiments]').click();
  await seen('Start with a real miss');
+ const large=await page.evaluate(async()=>{
+   const text='界'.repeat(500);
+   const cases=Array.from({length:24},()=>({source:text,request:text,known:text,actual:text,right:text,cost:text,weight:1,missed:true}));
+   const post=async body=>(await fetch('/api/experiments',{method:'POST',headers:{'x-agile':'1','x-desktop-session':sessionStorage.getItem('desktop-session'),'content-type':'application/json'},body:JSON.stringify(body)})).status;
+   return [await post({action:'save',plan:{task:'T7',goal:'Large case',cases,cap:5,gain:5,reserved:1}}),
+     await post({action:'list',padding:'x'.repeat(1024*1024)})];
+ });
+ assert.deepEqual(large,[200,413]);
  await click('new');await el('task').selectOption('T7');
  await fill({goal:'Can the new release rule avoid false positives?',current:'v1',rubric:'Cost-weighted recall',constraints:'No untested approvals',
   rollback:'Restore v1',model:'Model one, medium, same tools and limits',lead:'lead',judge:'auditor',family:'one',seal:hash('sealed'),reserved:1});
@@ -43,6 +51,11 @@ try{
  await page.reload();await page.getByText('Can the new release rule avoid false positives?',{exact:true}).click();
  await click('freeze');await seen('Waiting for run approval');
  console.log('PASS live task selection, five real-case forms, private persistence and freeze');
+ await fill({ask:'12',stop:'Keep this note'});
+ await click('reload');await click('stay');
+ assert.equal(await el('ask').inputValue(),'12');
+ assert.equal(await el('stop').inputValue(),'Keep this note');
+ await fill({stop:''});
  const verify=async id=>{
    const r=await read();
    ask={id,kind:'ask',author:'lead',thread:null,state:'approved',decided_by:'operator',ts:r.updated,decided_at:Date.now(),body:r.question};
@@ -57,7 +70,27 @@ try{
    await fill({packet:JSON.stringify(packet)});await click('record');
    await page.waitForFunction(()=>!document.querySelector('[data-k=hc-packet]')?.value);
  };
- await record(arms({plain:70,current:72}));
+ // Simulate a committed POST with a lost response. Reload must not replay it.
+ let submissions=0;
+ await page.route('**/api/experiments',async route=>{
+   if(route.request().postDataJSON().action!=='scores')return route.continue();
+   submissions++;
+   const response=await route.fetch();
+   assert.equal(response.status(),200);
+   await route.abort();
+ });
+ const baseline=await read();
+ const payload=JSON.stringify({arms:arms({plain:70,current:72}),evidence:hash(baseline.version),peak:4,spent:1,stable:true,
+   judge:baseline.plan.judge,model:baseline.plan.model,blinded:true,plan:baseline.freeze,stage:baseline.phase,round:0});
+ await fill({packet:payload});await click('record');await seen('Result unconfirmed');
+ await click('reload');await click('discard');
+ await seen('Previous submission');
+ assert.equal(await page.getByLabel('Previous evidence packet').inputValue(),payload);
+ assert.equal(await el('packet').inputValue(),'');
+ assert.equal((await read()).history.length,1);
+ assert.equal(submissions,1);
+ await page.unroute('**/api/experiments');await click('dismiss');
+ console.log('PASS bounded multilingual plans and recovery without resubmission');
  await record(arms({A:75,B:92,C:71,D:83}));
  await page.setViewportSize({width:760,height:690});
  await click('select');await click('open');
